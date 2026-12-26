@@ -17,8 +17,8 @@
     tolerance: 7,
     balancedCount: 0,
     balanced: false,
-    roundDuration: 45,
-    timeLeft: 45,
+    roundDuration: 60,
+    timeLeft: 60,
     status: "playing", // "playing" | "won" | "lost"
     spotlightAngle: 0.4,
     spotlightSpeed: 0.78, // radians per second (heightened sweep challenge)
@@ -1769,10 +1769,25 @@
     let sumCos = 0;
     let sumSin = 0;
 
-    for (const n of anemometers) {
-      // Wind speed (0..100) responds to alignment between rotor angle and ambient breeze
+    // First compute each node's raw wind speed from its own rotor alignment
+    const rawSpeeds = anemometers.map((n) => {
       const alignment = 0.5 + 0.5 * Math.cos(n.angle - state.windAngle);
-      n.windSpeed = Math.round(15 + alignment * 85);
+      return 15 + alignment * 85;
+    });
+
+    for (let idx = 0; idx < anemometers.length; idx++) {
+      const n = anemometers[idx];
+      // Couple each tower (25%) with its directly connected neighbors along wind paths
+      const neighborIdxs = [];
+      for (const [a, b] of windConnections) {
+        if (a === idx) neighborIdxs.push(b);
+        else if (b === idx) neighborIdxs.push(a);
+      }
+      const neighborAvg = neighborIdxs.length
+        ? neighborIdxs.reduce((acc, ni) => acc + rawSpeeds[ni], 0) / neighborIdxs.length
+        : rawSpeeds[idx];
+
+      n.windSpeed = Math.round(rawSpeeds[idx] * 0.75 + neighborAvg * 0.25);
       n.spinSpeed = 1.2 + (n.windSpeed / 100) * 6.2;
       n.rotorPhase += n.spinSpeed * dt;
 
