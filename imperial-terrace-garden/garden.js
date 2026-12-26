@@ -149,10 +149,38 @@
     [3, 0], // EAST -> WEST
   ];
 
+  function isNodeIlluminated(n) {
+    if (state.mood !== "night") return true;
+    const nearPlayer = Math.hypot(player.x - n.x, player.y - n.y) < 125;
+    if (nearPlayer) return true;
+
+    const dx = n.x - W / 2;
+    const dy = n.y - 46 - 178;
+    const dist = Math.hypot(dx, dy);
+    const angleToNode = Math.atan2(dy, dx);
+    let diff = Math.abs(angleToNode - state.spotlightAngle);
+    if (diff > Math.PI) diff = Math.PI * 2 - diff;
+    return dist <= state.spotlightRange && diff <= state.spotlightSpread;
+  }
+
   function rotateSelectedNode(deltaRad) {
     if (state.status !== "playing") return;
     const node = anemometers[state.selectedNodeIndex];
     if (!node) return;
+
+    if (!isNodeIlluminated(node)) {
+      rotationEffects.push({
+        x: node.x,
+        y: node.y - 72,
+        life: 0,
+        maxLife: 0.75,
+        color: "#f5a08c",
+        deltaLabel: "NEEDS LIGHT",
+        isCardinal: false,
+      });
+      return;
+    }
+
     node.angle = (node.angle + deltaRad + Math.PI * 2) % (Math.PI * 2);
     spawnRotationFeedback(node, deltaRad);
   }
@@ -1640,6 +1668,7 @@
       ctx.stroke();
 
       // Label & numeric wind speed (conceal hidden nodes until revealed by spotlight)
+      const lit = isNodeIlluminated(node);
       ctx.fillStyle = "#f4e7c5";
       ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "left";
@@ -1650,8 +1679,9 @@
         ctx.textAlign = "right";
         ctx.fillText("? / ?", x + panelW - 12, y + 14);
       } else {
-        ctx.fillText(`${idx + 1} · ${node.id}${inTarget ? " ✓" : ""}`, x + 12, y + 14);
-        ctx.fillStyle = inTarget ? "#8cf0c8" : "#f7d778";
+        const tag = lit ? "☀" : "☾";
+        ctx.fillText(`${idx + 1} · ${node.id} ${tag}${inTarget ? " ✓" : ""}`, x + 12, y + 14);
+        ctx.fillStyle = inTarget ? "#8cf0c8" : lit ? "#f7d778" : "rgba(244, 231, 197, 0.6)";
         ctx.font = "bold 11px Georgia, serif";
         ctx.textAlign = "right";
         ctx.fillText(`${node.windSpeed} / ${state.targetWindSpeed}`, x + panelW - 12, y + 14);
