@@ -26,28 +26,56 @@
     alpha: 0.14 + streamRng() * 0.18,
   }));
 
-  // ---------- TWO-NODE JADE-TABLET ANEMOMETER ASSEMBLY ----------
+  // ---------- FOUR-NODE JADE-TABLET ANEMOMETER ASSEMBLY ----------
   const anemometers = [
     {
       id: "WEST",
-      label: "West Node",
+      label: "West Terrace",
       x: 395,
       y: 515,
       angle: Math.PI / 4, // 45 deg
       rotorPhase: 0,
       spinSpeed: 2.2,
-      windSpeed: 85, // 0..100 gauge value
+      windSpeed: 85,
+    },
+    {
+      id: "NW",
+      label: "NW Tower",
+      x: 240,
+      y: 382,
+      angle: (Math.PI * 2) / 3, // 120 deg
+      rotorPhase: 0.9,
+      spinSpeed: 2.2,
+      windSpeed: 40,
+    },
+    {
+      id: "NE",
+      label: "NE Tower",
+      x: 1040,
+      y: 382,
+      angle: Math.PI / 6, // 30 deg
+      rotorPhase: 2.5,
+      spinSpeed: 2.2,
+      windSpeed: 90,
     },
     {
       id: "EAST",
-      label: "East Node",
+      label: "East Terrace",
       x: 885,
       y: 515,
-      angle: (Math.PI * 5) / 6, // 150 deg (starts unbalanced so player adjusts to match)
+      angle: (Math.PI * 5) / 6, // 150 deg
       rotorPhase: 1.8,
       spinSpeed: 2.2,
       windSpeed: 25,
     },
+  ];
+
+  // Visible wind-path connections between garden towers & terrace nodes
+  const windConnections = [
+    [0, 1], // WEST -> NW Tower
+    [1, 2], // NW Tower -> NE Tower
+    [2, 3], // NE Tower -> EAST
+    [3, 0], // EAST -> WEST
   ];
 
   function rotateSelectedNode(deltaRad) {
@@ -117,6 +145,10 @@
       state.selectedNodeIndex = 0;
     } else if (e.code === "Digit2") {
       state.selectedNodeIndex = 1;
+    } else if (e.code === "Digit3") {
+      state.selectedNodeIndex = 2;
+    } else if (e.code === "Digit4") {
+      state.selectedNodeIndex = 3;
     } else if (e.code === "KeyQ") {
       rotateSelectedNode(-Math.PI / 8);
     } else if (e.code === "KeyE" || e.code === "KeyR") {
@@ -1250,6 +1282,94 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  function drawGardenTower(x, baseY) {
+    ctx.save();
+    ctx.translate(x, baseY);
+
+    // Stone tower base
+    const baseGrad = ctx.createLinearGradient(-34, -90, 34, 0);
+    baseGrad.addColorStop(0, "#cfd8d3");
+    baseGrad.addColorStop(1, "#6f8079");
+    ctx.fillStyle = baseGrad;
+    ctx.beginPath();
+    ctx.moveTo(-36, 0);
+    ctx.lineTo(-28, -56);
+    ctx.lineTo(28, -56);
+    ctx.lineTo(36, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Recessed vermilion arch window
+    ctx.fillStyle = "#5c2019";
+    ctx.beginPath();
+    ctx.roundRect(-10, -40, 20, 26, [10, 10, 2, 2]);
+    ctx.fill();
+    ctx.strokeStyle = "#d9ae4e";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Jade viewing deck at top of tower
+    ctx.fillStyle = "#5ba88e";
+    ctx.fillRect(-38, -62, 76, 8);
+    ctx.fillStyle = "#2b5e4f";
+    ctx.fillRect(-38, -56, 76, 3);
+
+    // Small upturned side eaves flanking the deck
+    ctx.fillStyle = "#1f5a52";
+    ctx.beginPath();
+    ctx.moveTo(-48, -56);
+    ctx.quadraticCurveTo(-36, -68, -28, -62);
+    ctx.lineTo(28, -62);
+    ctx.quadraticCurveTo(36, -68, 48, -56);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawWindConnections(t) {
+    ctx.save();
+    for (const [aIdx, bIdx] of windConnections) {
+      const a = anemometers[aIdx];
+      const b = anemometers[bIdx];
+      const ax = a.x;
+      const ay = a.y - 72;
+      const bx = b.x;
+      const by = b.y - 72;
+
+      const midX = (ax + bx) / 2;
+      const midY = (ay + by) / 2 - (aIdx === 1 ? 36 : 18);
+
+      const pairDiff = Math.abs(a.windSpeed - b.windSpeed);
+      const pairBalanced = pairDiff <= 8;
+
+      // Base translucent wind path arc
+      ctx.strokeStyle = pairBalanced
+        ? "rgba(130, 240, 198, 0.55)"
+        : "rgba(245, 224, 152, 0.28)";
+      ctx.lineWidth = pairBalanced ? 3.2 : 2;
+      ctx.setLineDash([10, 10]);
+      ctx.lineDashOffset = -t * (pairBalanced ? 72 : 40);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(midX, midY, bx, by);
+      ctx.stroke();
+
+      // Traveling wind spark pulse along each path
+      ctx.setLineDash([]);
+      const p = (t * (pairBalanced ? 0.55 : 0.35) + aIdx * 0.25) % 1;
+      const inv = 1 - p;
+      const sx = inv * inv * ax + 2 * inv * p * midX + p * p * bx;
+      const sy = inv * inv * ay + 2 * inv * p * midY + p * p * by;
+
+      ctx.fillStyle = pairBalanced ? "#c8ffea" : "#ffe69e";
+      ctx.beginPath();
+      ctx.arc(sx, sy, pairBalanced ? 4.5 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function updateAnemometers(dt) {
     for (const n of anemometers) {
       // Wind speed (0..100) responds to alignment between rotor angle and garden breeze
@@ -1259,8 +1379,9 @@
       n.rotorPhase += n.spinSpeed * dt;
     }
 
-    const diff = Math.abs(anemometers[0].windSpeed - anemometers[1].windSpeed);
-    state.balanced = diff <= 5;
+    const speeds = anemometers.map((n) => n.windSpeed);
+    const spread = Math.max(...speeds) - Math.min(...speeds);
+    state.balanced = spread <= 8;
   }
 
   function updateAndDrawWindStreams(dt, t) {
@@ -1293,51 +1414,55 @@
   }
 
   function drawWindGaugesAndStatus() {
-    const panelW = 196;
-    const panelH = 54;
-    const positions = [
-      { x: 24, y: 20, node: anemometers[0], selected: state.selectedNodeIndex === 0 },
-      { x: W - panelW - 24, y: 20, node: anemometers[1], selected: state.selectedNodeIndex === 1 },
+    const panelW = 198;
+    const panelH = 44;
+    const layout = [
+      { x: 22, y: 18, idx: 0 }, // WEST
+      { x: 22, y: 68, idx: 1 }, // NW
+      { x: W - panelW - 22, y: 18, idx: 2 }, // NE
+      { x: W - panelW - 22, y: 68, idx: 3 }, // EAST
     ];
 
-    for (const g of positions) {
-      const { x, y, node, selected } = g;
+    for (const item of layout) {
+      const { x, y, idx } = item;
+      const node = anemometers[idx];
+      const selected = state.selectedNodeIndex === idx;
       const pct = node.windSpeed / 100;
 
       ctx.save();
       ctx.fillStyle = "rgba(18, 15, 12, 0.72)";
       ctx.beginPath();
-      ctx.roundRect(x, y, panelW, panelH, 10);
+      ctx.roundRect(x, y, panelW, panelH, 9);
       ctx.fill();
 
       ctx.strokeStyle = state.balanced
         ? "rgba(116, 232, 186, 0.9)"
         : selected
-          ? "rgba(245, 208, 102, 0.85)"
+          ? "rgba(245, 208, 102, 0.88)"
           : "rgba(212, 175, 55, 0.35)";
       ctx.lineWidth = selected || state.balanced ? 2 : 1;
       ctx.stroke();
 
       // Label & numeric wind speed
       ctx.fillStyle = "#f4e7c5";
-      ctx.font = "bold 12px Georgia, serif";
+      ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${node.id} WIND`, x + 12, y + 18);
+      ctx.fillText(`${idx + 1} · ${node.id}`, x + 12, y + 14);
 
       ctx.fillStyle = state.balanced ? "#8cf0c8" : "#f7d778";
-      ctx.font = "bold 12px Georgia, serif";
+      ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "right";
-      ctx.fillText(`${node.windSpeed}`, x + panelW - 12, y + 18);
+      ctx.fillText(`${node.windSpeed}`, x + panelW - 12, y + 14);
 
       // Gauge track
       const bx = x + 12;
-      const by = y + 32;
+      const by = y + 26;
       const bw = panelW - 24;
-      const bh = 10;
+      const bh = 8;
       ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
       ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 5);
+      ctx.roundRect(bx, by, bw, bh, 4);
       ctx.fill();
 
       // Gauge fill
@@ -1351,25 +1476,25 @@
       }
       ctx.fillStyle = fillGrad;
       ctx.beginPath();
-      ctx.roundRect(bx, by, Math.max(8, bw * pct), bh, 5);
+      ctx.roundRect(bx, by, Math.max(8, bw * pct), bh, 4);
       ctx.fill();
 
       ctx.restore();
     }
 
-    // Success banner when both wind-speed gauges are balanced
+    // Success banner when all 4 wind-speed gauges are balanced
     if (state.balanced) {
-      const bw = 380;
+      const bw = 430;
       const bh = 42;
       const bx = (W - bw) / 2;
-      const by = 26;
+      const by = 22;
 
       ctx.save();
-      ctx.fillStyle = "rgba(18, 42, 34, 0.86)";
+      ctx.fillStyle = "rgba(18, 42, 34, 0.88)";
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 21);
       ctx.fill();
-      ctx.strokeStyle = "rgba(140, 240, 200, 0.9)";
+      ctx.strokeStyle = "rgba(140, 240, 200, 0.92)";
       ctx.lineWidth = 2;
       ctx.stroke();
 
@@ -1377,7 +1502,7 @@
       ctx.font = "bold 14px Georgia, serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Harmony Restored  ·  Wind Gauges Balanced!", W / 2, by + bh / 2);
+      ctx.fillText("All Towers Balanced  ·  Imperial Wind Circuit Harmonized!", W / 2, by + bh / 2);
       ctx.restore();
     }
   }
@@ -1541,6 +1666,11 @@
 
     drawImperialPavilion(t);
     drawJadeTerrace();
+
+    // Garden wind towers hosting the NW and NE anemometer nodes
+    drawGardenTower(240, 444);
+    drawGardenTower(1040, 444);
+
     drawPonds(p, t);
     drawStonePathways();
 
@@ -1552,12 +1682,17 @@
     const drawables = [
       { y: anemometers[0].y, draw: () => drawAnemometerNode(anemometers[0], state.selectedNodeIndex === 0, t) },
       { y: anemometers[1].y, draw: () => drawAnemometerNode(anemometers[1], state.selectedNodeIndex === 1, t) },
+      { y: anemometers[2].y, draw: () => drawAnemometerNode(anemometers[2], state.selectedNodeIndex === 2, t) },
+      { y: anemometers[3].y, draw: () => drawAnemometerNode(anemometers[3], state.selectedNodeIndex === 3, t) },
       { y: 562, draw: () => drawForegroundStoneLantern(470, 562) },
       { y: 562, draw: () => drawForegroundStoneLantern(810, 562) },
       { y: player.y, draw: () => drawPlayer() },
     ];
     drawables.sort((a, b) => a.y - b.y);
     for (const item of drawables) item.draw();
+
+    // Visible wind paths linking the four anemometer nodes
+    drawWindConnections(t);
 
     // Foreground framing blossom trees
     drawBlossomTree(68, 565, 1);
