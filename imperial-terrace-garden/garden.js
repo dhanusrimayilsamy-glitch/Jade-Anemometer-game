@@ -25,7 +25,130 @@
     spotlightSpread: 0.24, // half-angle of the cone (radians)
     spotlightRange: 760,
     score: 0,
+    rotations: 0,
+    clearTime: 0,
+    avgIntegrityPct: 100,
   };
+
+  // Victory celebration sparks emitted when all 6 wind gauges are balanced
+  const victorySparks = [];
+
+  function spawnVictoryCelebration() {
+    victorySparks.length = 0;
+    const colors = ["#8cf0c8", "#f7d778", "#ffe8a3", "#f2a7bc", "#c8ffea"];
+    for (let i = 0; i < 64; i++) {
+      victorySparks.push({
+        x: W / 2 + (Math.random() - 0.5) * 420,
+        y: H / 2 + (Math.random() - 0.5) * 140,
+        vx: (Math.random() - 0.5) * 90,
+        vy: -55 - Math.random() * 110,
+        size: 2.5 + Math.random() * 4,
+        color: colors[i % colors.length],
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function updateAndDrawVictoryOverlay(dt, t) {
+    if (state.status !== "won") return;
+
+    // Gentle rising & drifting golden-jade celebration sparks
+    for (const sp of victorySparks) {
+      sp.x += sp.vx * dt + Math.sin(t * 2 + sp.phase) * 0.4;
+      sp.y += sp.vy * dt;
+      sp.vy += 45 * dt;
+      if (sp.y > H + 20) {
+        sp.y = -15;
+        sp.x = Math.random() * W;
+        sp.vy = -30 + Math.random() * 40;
+      }
+      ctx.save();
+      ctx.fillStyle = sp.color;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Ornate completion screen card
+    const cw = 480;
+    const ch = 266;
+    const cx = (W - cw) / 2;
+    const cy = (H - ch) / 2 - 12;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(12, 20, 18, 0.88)";
+    ctx.beginPath();
+    ctx.roundRect(cx, cy, cw, ch, 18);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(231, 190, 94, 0.9)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Inner jade accent border
+    ctx.strokeStyle = "rgba(140, 240, 200, 0.38)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(cx + 8, cy + 8, cw - 16, ch - 16, 13);
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    // Title & congratulations message
+    ctx.fillStyle = "#8cf0c8";
+    ctx.font = "bold 24px Georgia, serif";
+    ctx.fillText("CONGRATULATIONS!", W / 2, cy + 44);
+
+    ctx.fillStyle = "#f4e7c5";
+    ctx.font = "13px Georgia, serif";
+    ctx.fillText("The Imperial Terrace Garden is Harmonized.", W / 2, cy + 72);
+
+    // Level statistics grid
+    const stats = [
+      ["Final Score", `${state.score}`],
+      ["Clear Time", `${state.clearTime.toFixed(1)}s`],
+      ["Time Remaining", `${Math.ceil(state.timeLeft)}s`],
+      ["Rotor Adjustments", `${state.rotations}`],
+      ["Counterweight Integrity", `${state.avgIntegrityPct}%`],
+    ];
+
+    let rowY = cy + 108;
+    ctx.font = "13px Georgia, serif";
+    for (const [label, val] of stats) {
+      ctx.fillStyle = "rgba(244, 231, 197, 0.78)";
+      ctx.textAlign = "left";
+      ctx.fillText(label, cx + 64, rowY);
+
+      ctx.fillStyle = "#f7d778";
+      ctx.font = "bold 13px Georgia, serif";
+      ctx.textAlign = "right";
+      ctx.fillText(val, cx + cw - 64, rowY);
+      ctx.font = "13px Georgia, serif";
+      rowY += 22;
+    }
+
+    // Play Again button
+    const bw = 176;
+    const bh = 36;
+    const bx = (W - bw) / 2;
+    const by = cy + ch - 48;
+    ctx.fillStyle = "rgba(62, 168, 132, 0.9)";
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 18);
+    ctx.fill();
+    ctx.strokeStyle = "#c8ffea";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = "#0e1d19";
+    ctx.font = "bold 13px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Play Again", W / 2, by + bh / 2);
+
+    ctx.restore();
+  }
 
   // Visual feedback bursts spawned on every rotor rotation
   const rotationEffects = []; // { x, y, life, maxLife, color, deltaLabel, isCardinal }
@@ -365,6 +488,7 @@
     }
 
     node.angle = (node.angle + deltaRad + Math.PI * 2) % (Math.PI * 2);
+    state.rotations += 1;
     spawnRotationFeedback(node, deltaRad);
   }
 
@@ -383,6 +507,9 @@
     state.targetWindSpeed = targets[Math.floor(Math.random() * targets.length)];
     state.timeLeft = state.roundDuration;
     state.status = "playing";
+    state.rotations = 0;
+    state.clearTime = 0;
+    victorySparks.length = 0;
     const scrambleOffsets = [0.6, 2.2, 3.6, 4.9, 1.4, 2.9];
     anemometers.forEach((n, i) => {
       n.angle = (state.windAngle + scrambleOffsets[i % scrambleOffsets.length]) % (Math.PI * 2);
@@ -403,6 +530,18 @@
     const scaleY = H / rect.height;
     const cx = (e.clientX - rect.left) * scaleX;
     const cy = (e.clientY - rect.top) * scaleY;
+
+    // Handle clicking the "Play Again" button on the Victory completion screen
+    if (state.status === "won") {
+      const bw = 176;
+      const bh = 36;
+      const bx = (W - bw) / 2;
+      const by = (H + 266) / 2 - 12 - 48;
+      if (cx >= bx && cx <= bx + bw && cy >= by && cy <= by + bh) {
+        document.getElementById("resetPuzzle").click();
+      }
+      return;
+    }
 
     for (let i = 0; i < anemometers.length; i++) {
       const n = anemometers[i];
@@ -1837,9 +1976,12 @@
     if (state.status === "playing") {
       if (state.balanced) {
         state.status = "won";
+        state.clearTime = state.roundDuration - state.timeLeft;
         const avgIntegrity =
           counterweights.reduce((acc, cw) => acc + (1 - cw.crackLevel), 0) / counterweights.length;
+        state.avgIntegrityPct = Math.round(avgIntegrity * 100);
         state.score = Math.round(state.timeLeft * 20 + avgIntegrity * 1000);
+        spawnVictoryCelebration();
       } else {
         state.timeLeft = Math.max(0, state.timeLeft - dt);
         if (state.timeLeft <= 0) {
@@ -2347,6 +2489,7 @@
     updateAndDrawParticles(t);
     drawNightVisibilityOverlay(t);
     drawWindGaugesAndStatus();
+    updateAndDrawVictoryOverlay(dt, t);
 
     requestAnimationFrame(render);
   }
