@@ -13,6 +13,9 @@
     windAngle: 0, // ambient breeze direction (radians, 0 = east)
     effectiveWindAngle: 0, // resultant wind direction steered by all rotors
     effectiveWindStrength: 0.6,
+    targetWindSpeed: 65, // shared target zone for all 4 tower gauges
+    tolerance: 7,
+    balancedCount: 0,
     balanced: false,
   };
 
@@ -144,6 +147,18 @@
 
   document.getElementById("rotateRight").addEventListener("click", () => {
     rotateSelectedNode(Math.PI / 8); // +22.5 deg
+  });
+
+  document.getElementById("resetPuzzle").addEventListener("click", () => {
+    // Shift ambient breeze and target zone slightly, then scramble all 4 rotors
+    state.windAngle = (state.windAngle + Math.PI / 3) % (Math.PI * 2);
+    const targets = [55, 65, 75, 80];
+    state.targetWindSpeed = targets[Math.floor(Math.random() * targets.length)];
+    const scrambleOffsets = [0.6, 2.2, 3.6, 4.9];
+    anemometers.forEach((n, i) => {
+      n.angle = (state.windAngle + scrambleOffsets[i]) % (Math.PI * 2);
+      spawnRotationFeedback(n, Math.PI / 8);
+    });
   });
 
   // Allow clicking directly on a jade-tablet anemometer node to select it
@@ -1446,9 +1461,11 @@
       state.effectiveWindAngle = Math.atan2(sumSin, sumCos);
     }
 
-    const speeds = anemometers.map((n) => n.windSpeed);
-    const spread = Math.max(...speeds) - Math.min(...speeds);
-    state.balanced = spread <= 8;
+    const balancedCount = anemometers.filter(
+      (n) => Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance
+    ).length;
+    state.balancedCount = balancedCount;
+    state.balanced = balancedCount === anemometers.length;
   }
 
   function updateAndDrawWindStreams(dt, t) {
@@ -1505,6 +1522,7 @@
       const node = anemometers[idx];
       const selected = state.selectedNodeIndex === idx;
       const pct = node.windSpeed / 100;
+      const inTarget = Math.abs(node.windSpeed - state.targetWindSpeed) <= state.tolerance;
 
       ctx.save();
       ctx.fillStyle = "rgba(18, 15, 12, 0.72)";
@@ -1512,12 +1530,12 @@
       ctx.roundRect(x, y, panelW, panelH, 9);
       ctx.fill();
 
-      ctx.strokeStyle = state.balanced
+      ctx.strokeStyle = inTarget
         ? "rgba(116, 232, 186, 0.9)"
         : selected
           ? "rgba(245, 208, 102, 0.88)"
           : "rgba(212, 175, 55, 0.35)";
-      ctx.lineWidth = selected || state.balanced ? 2 : 1;
+      ctx.lineWidth = selected || inTarget ? 2 : 1;
       ctx.stroke();
 
       // Label & numeric wind speed
@@ -1525,12 +1543,12 @@
       ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${idx + 1} · ${node.id}`, x + 12, y + 14);
+      ctx.fillText(`${idx + 1} · ${node.id}${inTarget ? " ✓" : ""}`, x + 12, y + 14);
 
-      ctx.fillStyle = state.balanced ? "#8cf0c8" : "#f7d778";
+      ctx.fillStyle = inTarget ? "#8cf0c8" : "#f7d778";
       ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "right";
-      ctx.fillText(`${node.windSpeed}`, x + panelW - 12, y + 14);
+      ctx.fillText(`${node.windSpeed} / ${state.targetWindSpeed}`, x + panelW - 12, y + 14);
 
       // Gauge track
       const bx = x + 12;
@@ -1542,9 +1560,15 @@
       ctx.roundRect(bx, by, bw, bh, 4);
       ctx.fill();
 
+      // Target harmony zone highlight on track
+      const zoneStart = Math.max(0, (state.targetWindSpeed - state.tolerance) / 100);
+      const zoneEnd = Math.min(1, (state.targetWindSpeed + state.tolerance) / 100);
+      ctx.fillStyle = "rgba(140, 240, 200, 0.28)";
+      ctx.fillRect(bx + bw * zoneStart, by - 2, bw * (zoneEnd - zoneStart), bh + 4);
+
       // Gauge fill
       const fillGrad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-      if (state.balanced) {
+      if (inTarget) {
         fillGrad.addColorStop(0, "#3ea884");
         fillGrad.addColorStop(1, "#8cf0c8");
       } else {
@@ -1614,7 +1638,7 @@
       ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(`WIND DIR  ${deg}°`, cx - 32, cy);
+      ctx.fillText(`BALANCED ${state.balancedCount}/4 · ${deg}°`, cx - 36, cy);
       ctx.restore();
     }
   }
