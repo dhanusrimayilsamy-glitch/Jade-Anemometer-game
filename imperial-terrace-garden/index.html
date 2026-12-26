@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Imperial Terrace Garden — Phase 1</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="stage">
+    <canvas id="gardenCanvas" width="1280" height="720" aria-label="2D Imperial Terrace Garden"></canvas>
+    <div class="hud">
+      <div class="badge">
+        <span class="badge-dot"></span>
+        <span>Phase 1 &middot; Imperial Terrace Garden</span>
+      </div>
+      <div class="controls">
+        <button id="toggleLanterns" type="button" title="Toggle lantern glow">Lanterns</button>
+        <button id="toggleAtmosphere" type="button" title="Switch lighting mood">Dusk / Dawn</button>
+      </div>
+    </div>
+  </div>
+  <script src="garden.js"></script>
+</body>
+</html>

@@ -1,0 +1,1028 @@
+(() => {
+  const canvas = document.getElementById("gardenCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const state = {
+    lanternsOn: true,
+    mood: "dusk", // "dusk" | "dawn"
+    time: 0,
+  };
+
+  document.getElementById("toggleLanterns").addEventListener("click", () => {
+    state.lanternsOn = !state.lanternsOn;
+  });
+
+  document.getElementById("toggleAtmosphere").addEventListener("click", () => {
+    state.mood = state.mood === "dusk" ? "dawn" : "dusk";
+  });
+
+  // Deterministic pseudo-random helper so garden textures stay consistent every frame
+  function seeded(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  // Ambient falling blossom petals
+  const petalRng = seeded(42);
+  const petals = Array.from({ length: 42 }, () => ({
+    x: petalRng() * W,
+    y: petalRng() * H,
+    vx: 0.35 + petalRng() * 0.65,
+    vy: 0.45 + petalRng() * 0.8,
+    size: 2.5 + petalRng() * 3.5,
+    rot: petalRng() * Math.PI * 2,
+    vrot: (petalRng() - 0.5) * 0.04,
+    sway: petalRng() * Math.PI * 2,
+    color: petalRng() > 0.35 ? "#f7c2cf" : "#fde3ea",
+  }));
+
+  // Drifting golden fireflies / spirit motes
+  const moteRng = seeded(108);
+  const motes = Array.from({ length: 24 }, () => ({
+    x: moteRng() * W,
+    y: 240 + moteRng() * 440,
+    r: 1.5 + moteRng() * 2.2,
+    phase: moteRng() * Math.PI * 2,
+    speed: 0.25 + moteRng() * 0.45,
+  }));
+
+  // Animated koi fish in the lower terrace pond
+  const koiFish = [
+    { x: 255, y: 560, angle: 0.25, speed: 0.42, size: 14, color: "#e85d3f", spot: "#fff5e6", tail: 0 },
+    { x: 320, y: 605, angle: 2.7, speed: 0.35, size: 11, color: "#f6efe2", spot: "#d94f30", tail: 1.6 },
+    { x: 965, y: 575, angle: 3.0, speed: 0.38, size: 13, color: "#f0a23b", spot: "#fff4d9", tail: 0.8 },
+    { x: 1030, y: 618, angle: -0.4, speed: 0.31, size: 10, color: "#fff2df", spot: "#e65336", tail: 2.4 },
+  ];
+
+  // Precompute cloud puffs
+  const clouds = [
+    { x: 180, y: 120, s: 1.25, speed: 0.08 },
+    { x: 520, y: 88, s: 1.0, speed: 0.05 },
+    { x: 940, y: 130, s: 1.4, speed: 0.07 },
+    { x: 1160, y: 92, s: 0.85, speed: 0.06 },
+  ];
+
+  // Precompute flagstone slabs along the winding pathways
+  function generatePathSlabs() {
+    const rng = seeded(777);
+    const slabs = [];
+    // Central grand pathway from bottom center up to the jade stairs
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      const y = 700 - t * 235;
+      const curve = Math.sin(t * Math.PI * 1.1) * 16;
+      const w = 135 - t * 34;
+      const h = 19 - t * 4;
+      slabs.push({
+        x: W / 2 + curve - w / 2 + (rng() - 0.5) * 6,
+        y: y - h / 2,
+        w,
+        h,
+        shade: (rng() - 0.5) * 14,
+      });
+    }
+    // Left curving garden stone path
+    for (let i = 0; i < 8; i++) {
+      const t = i / 7;
+      const x = 150 + t * 310;
+      const y = 472 + Math.sin(t * Math.PI) * 18;
+      slabs.push({
+        x: x - 22,
+        y: y - 9,
+        w: 44 + (rng() - 0.5) * 8,
+        h: 17 + (rng() - 0.5) * 4,
+        shade: (rng() - 0.5) * 16,
+      });
+    }
+    // Right curving garden stone path
+    for (let i = 0; i < 8; i++) {
+      const t = i / 7;
+      const x = 1130 - t * 310;
+      const y = 472 + Math.sin(t * Math.PI) * 18;
+      slabs.push({
+        x: x - 22,
+        y: y - 9,
+        w: 44 + (rng() - 0.5) * 8,
+        h: 17 + (rng() - 0.5) * 4,
+        shade: (rng() - 0.5) * 16,
+      });
+    }
+    return slabs;
+  }
+
+  const pathSlabs = generatePathSlabs();
+
+  // Palette switcher for dusk vs dawn mood
+  function getPalette() {
+    if (state.mood === "dawn") {
+      return {
+        skyTop: "#365c7d",
+        skyMid: "#a6b7c2",
+        skyLow: "#f6d2a9",
+        sun: "#fff4cf",
+        sunGlow: "rgba(255, 232, 175, 0.55)",
+        mountainFar: "#7f94a1",
+        mountainNear: "#536e72",
+        cloud: "rgba(255, 244, 224, 0.55)",
+        mist: "rgba(255, 238, 214, 0.25)",
+        groundTop: "#49694b",
+        groundLow: "#2b4230",
+        waterTop: "#2c6d75",
+        waterBot: "#18424a",
+      };
+    }
+    return {
+      skyTop: "#223447",
+      skyMid: "#695c68",
+      skyLow: "#e89c6b",
+      sun: "#ffd89b",
+      sunGlow: "rgba(255, 176, 98, 0.48)",
+      mountainFar: "#4d5669",
+      mountainNear: "#2c3d47",
+      cloud: "rgba(255, 214, 178, 0.35)",
+      mist: "rgba(255, 206, 165, 0.16)",
+      groundTop: "#3a5640",
+      groundLow: "#1f3224",
+      waterTop: "#1f4e5c",
+      waterBot: "#112e39",
+    };
+  }
+
+  // ---------- 1. SKY, SUN, CLOUDS & DISTANT MOUNTAINS ----------
+  function drawSkyAndMountains(p, t) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 410);
+    sky.addColorStop(0, p.skyTop);
+    sky.addColorStop(0.56, p.skyMid);
+    sky.addColorStop(1, p.skyLow);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, 420);
+
+    // Sun disc + glow
+    const sunX = state.mood === "dawn" ? 970 : 300;
+    const sunY = state.mood === "dawn" ? 190 : 215;
+    const glow = ctx.createRadialGradient(sunX, sunY, 16, sunX, sunY, 175);
+    glow.addColorStop(0, p.sunGlow);
+    glow.addColorStop(1, "rgba(255, 200, 140, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 175, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = p.sun;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft scrolling ink-wash clouds
+    ctx.fillStyle = p.cloud;
+    for (const c of clouds) {
+      const cx = (c.x + t * c.speed * 18) % (W + 260) - 130;
+      ctx.save();
+      ctx.translate(cx, c.y);
+      ctx.scale(c.s, c.s);
+      ctx.beginPath();
+      ctx.roundRect(-72, -10, 144, 22, 11);
+      ctx.roundRect(-42, -26, 84, 24, 12);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Distant karst mountains
+    ctx.fillStyle = p.mountainFar;
+    ctx.beginPath();
+    ctx.moveTo(0, 400);
+    ctx.lineTo(0, 290);
+    ctx.quadraticCurveTo(95, 195, 185, 268);
+    ctx.quadraticCurveTo(285, 185, 395, 275);
+    ctx.quadraticCurveTo(510, 225, 620, 278);
+    ctx.quadraticCurveTo(750, 200, 880, 265);
+    ctx.quadraticCurveTo(1010, 180, 1130, 255);
+    ctx.quadraticCurveTo(1210, 215, 1280, 270);
+    ctx.lineTo(1280, 400);
+    ctx.closePath();
+    ctx.fill();
+
+    // Nearer misty mountain range
+    ctx.fillStyle = p.mountainNear;
+    ctx.beginPath();
+    ctx.moveTo(0, 415);
+    ctx.lineTo(0, 325);
+    ctx.quadraticCurveTo(140, 265, 260, 330);
+    ctx.quadraticCurveTo(420, 275, 560, 335);
+    ctx.quadraticCurveTo(720, 285, 860, 338);
+    ctx.quadraticCurveTo(1020, 260, 1180, 320);
+    ctx.lineTo(1280, 340);
+    ctx.lineTo(1280, 415);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft valley mist band
+    const mist = ctx.createLinearGradient(0, 280, 0, 405);
+    mist.addColorStop(0, "rgba(255,255,255,0)");
+    mist.addColorStop(0.55, p.mist);
+    mist.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 280, W, 125);
+  }
+
+  // ---------- 2. GROUND, COURTYARD WALLS & MOON GATE ----------
+  function drawCourtyardBase(p) {
+    const ground = ctx.createLinearGradient(0, 390, 0, H);
+    ground.addColorStop(0, p.groundTop);
+    ground.addColorStop(1, p.groundLow);
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, 390, W, H - 390);
+
+    // Subtle sunlit moss patches
+    ctx.fillStyle = "rgba(128, 174, 112, 0.12)";
+    ctx.beginPath();
+    ctx.ellipse(240, 455, 190, 42, 0, 0, Math.PI * 2);
+    ctx.ellipse(1040, 455, 190, 42, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Low whitewashed imperial garden wall flanking the upper terrace
+    drawGardenWall(0, 355, 365, 58, true);
+    drawGardenWall(915, 355, 365, 58, false);
+  }
+
+  function drawGardenWall(x, y, w, h, hasMoonGate) {
+    // Wall body
+    const wallGrad = ctx.createLinearGradient(0, y, 0, y + h);
+    wallGrad.addColorStop(0, "#e6ddc7");
+    wallGrad.addColorStop(1, "#bfb399");
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Grey-jade tiled coping roof on top of the wall
+    ctx.fillStyle = "#2f4f4c";
+    ctx.fillRect(x - 4, y - 10, w + 8, 12);
+    ctx.fillStyle = "#4d7873";
+    ctx.fillRect(x - 4, y - 10, w + 8, 4);
+
+    // Tile ridge scallops
+    ctx.fillStyle = "#1f3735";
+    for (let tx = x; tx < x + w; tx += 14) {
+      ctx.fillRect(tx, y - 2, 7, 3);
+    }
+
+    if (hasMoonGate) {
+      // Circular Moon Gate opening on the left wall
+      const gx = x + 150;
+      const gy = y + h + 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(gx, gy - 26, 36, Math.PI * 0.92, Math.PI * 2.08);
+      ctx.lineTo(gx + 34, gy);
+      ctx.lineTo(gx - 34, gy);
+      ctx.closePath();
+      ctx.fillStyle = "#243b3d";
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#8a2f27";
+      ctx.stroke();
+
+      // Subtle garden glimpse through moon gate
+      ctx.fillStyle = "rgba(74, 118, 92, 0.55)";
+      ctx.beginPath();
+      ctx.arc(gx - 8, gy - 12, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // Octagonal lattice window on right wall
+      const wx = x + 195;
+      const wy = y + 29;
+      ctx.fillStyle = "#31241f";
+      ctx.beginPath();
+      ctx.roundRect(wx - 28, wy - 16, 56, 32, 6);
+      ctx.fill();
+      ctx.strokeStyle = "#8a2f27";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.strokeStyle = "#b58b4e";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(wx - 28, wy);
+      ctx.lineTo(wx + 28, wy);
+      ctx.moveTo(wx, wy - 16);
+      ctx.lineTo(wx, wy + 16);
+      ctx.stroke();
+    }
+  }
+
+  // ---------- 3. ANCIENT CHINESE IMPERIAL PAVILION ----------
+  function drawImperialPavilion(t) {
+    const cx = W / 2;
+    const baseY = 392;
+
+    // Stone plinth under pavilion
+    const plinth = ctx.createLinearGradient(0, baseY - 24, 0, baseY + 8);
+    plinth.addColorStop(0, "#cfd8d3");
+    plinth.addColorStop(1, "#85948c");
+    ctx.fillStyle = plinth;
+    ctx.beginPath();
+    ctx.roundRect(cx - 210, baseY - 18, 420, 26, 3);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(35, 58, 52, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Inner dark chamber behind pillars
+    ctx.fillStyle = "#2b1915";
+    ctx.fillRect(cx - 155, baseY - 122, 310, 104);
+
+    // Warm golden lattice screen doors inside the pavilion
+    for (let i = -2; i <= 2; i++) {
+      const dx = cx + i * 52;
+      const glow = state.lanternsOn ? "rgba(244, 189, 104, 0.52)" : "rgba(180, 140, 90, 0.25)";
+      ctx.fillStyle = glow;
+      ctx.fillRect(dx - 18, baseY - 102, 36, 74);
+      ctx.strokeStyle = "#5c251c";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(dx - 18, baseY - 102, 36, 74);
+      // Lattice bars
+      ctx.beginPath();
+      ctx.moveTo(dx, baseY - 102);
+      ctx.lineTo(dx, baseY - 28);
+      ctx.moveTo(dx - 18, baseY - 66);
+      ctx.lineTo(dx + 18, baseY - 66);
+      ctx.stroke();
+    }
+
+    // Vermilion lacquer pillars
+    const pillarXs = [cx - 178, cx - 108, cx + 108, cx + 178];
+    for (const px of pillarXs) {
+      const pGrad = ctx.createLinearGradient(px - 9, 0, px + 9, 0);
+      pGrad.addColorStop(0, "#6d1b16");
+      pGrad.addColorStop(0.45, "#b8362a");
+      pGrad.addColorStop(1, "#5c1511");
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(px - 9, baseY - 134, 18, 118);
+      // Marble pillar base
+      ctx.fillStyle = "#d5ddd9";
+      ctx.fillRect(px - 12, baseY - 22, 24, 6);
+    }
+
+    // Crossbeam & gold-painted dougong frieze
+    ctx.fillStyle = "#8e241c";
+    ctx.fillRect(cx - 196, baseY - 144, 392, 18);
+    ctx.fillStyle = "#d4a644";
+    ctx.fillRect(cx - 196, baseY - 128, 392, 4);
+    ctx.fillStyle = "#1f6157";
+    for (let bx = cx - 182; bx <= cx + 182; bx += 26) {
+      ctx.fillRect(bx - 6, baseY - 141, 12, 10);
+    }
+
+    // Lower curved imperial roof
+    drawCurvedRoof(cx, baseY - 142, 490, 56, "#1f5a52", "#358074", "#d9af4e");
+
+    // Upper tier balcony / clerestory
+    ctx.fillStyle = "#7b2019";
+    ctx.fillRect(cx - 115, baseY - 216, 230, 32);
+    ctx.fillStyle = "#d4a644";
+    ctx.fillRect(cx - 118, baseY - 216, 236, 5);
+    ctx.fillStyle = "#2b4f4a";
+    ctx.fillRect(cx - 115, baseY - 208, 230, 14);
+
+    // Upper curved imperial roof
+    drawCurvedRoof(cx, baseY - 212, 340, 58, "#1b4e47", "#3a8c7f", "#e3ba5a");
+
+    // Golden rooftop finial
+    ctx.fillStyle = "#e7be5e";
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY - 294);
+    ctx.lineTo(cx - 8, baseY - 270);
+    ctx.lineTo(cx + 8, baseY - 270);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 276, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hanging red lanterns swaying gently
+    const lanternPositions = [
+      { x: cx - 160, y: baseY - 122 },
+      { x: cx - 72, y: baseY - 122 },
+      { x: cx + 72, y: baseY - 122 },
+      { x: cx + 160, y: baseY - 122 },
+    ];
+    for (let i = 0; i < lanternPositions.length; i++) {
+      const lp = lanternPositions[i];
+      const sway = Math.sin(t * 1.4 + i * 1.1) * 3;
+      drawLantern(lp.x, lp.y, sway);
+    }
+  }
+
+  function drawCurvedRoof(cx, y, width, height, dark, light, gold) {
+    const hw = width / 2;
+    const tipLift = height * 0.42;
+
+    const grad = ctx.createLinearGradient(cx, y - height, cx, y);
+    grad.addColorStop(0, light);
+    grad.addColorStop(0.65, dark);
+    grad.addColorStop(1, "#12322e");
+
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    // Main roof silhouette with gracefully upturned eaves
+    ctx.moveTo(cx - hw * 0.56, y - height);
+    ctx.lineTo(cx + hw * 0.56, y - height);
+    ctx.quadraticCurveTo(cx + hw * 0.72, y - height * 0.12, cx + hw, y - tipLift);
+    ctx.quadraticCurveTo(cx + hw * 0.88, y + 6, cx + hw * 0.72, y + 4);
+    ctx.lineTo(cx - hw * 0.72, y + 4);
+    ctx.quadraticCurveTo(cx - hw * 0.88, y + 6, cx - hw, y - tipLift);
+    ctx.quadraticCurveTo(cx - hw * 0.72, y - height * 0.12, cx - hw * 0.56, y - height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Vertical glazed tile ribs
+    ctx.strokeStyle = "rgba(10, 30, 27, 0.35)";
+    ctx.lineWidth = 1.5;
+    const ribCount = Math.floor(width / 22);
+    for (let i = -ribCount / 2; i <= ribCount / 2; i++) {
+      const rxTop = cx + (i / (ribCount / 2)) * hw * 0.54;
+      const rxBot = cx + (i / (ribCount / 2)) * hw * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(rxTop, y - height + 4);
+      ctx.quadraticCurveTo((rxTop + rxBot) / 2, y - height * 0.35, rxBot, y + 2);
+      ctx.stroke();
+    }
+
+    // Golden main ridge beam & dragon-tail ornaments
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx - hw * 0.56, y - height);
+    ctx.lineTo(cx + hw * 0.56, y - height);
+    ctx.stroke();
+
+    ctx.fillStyle = gold;
+    ctx.beginPath();
+    ctx.arc(cx - hw * 0.56, y - height - 2, 4, 0, Math.PI * 2);
+    ctx.arc(cx + hw * 0.56, y - height - 2, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLantern(x, y, sway) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(sway * 0.025);
+
+    // Cord
+    ctx.strokeStyle = "#2d1a14";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 14);
+    ctx.stroke();
+
+    if (state.lanternsOn) {
+      const g = ctx.createRadialGradient(0, 28, 4, 0, 28, 52);
+      g.addColorStop(0, "rgba(255, 190, 92, 0.55)");
+      g.addColorStop(1, "rgba(255, 130, 50, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 28, 52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Lantern body
+    ctx.fillStyle = state.lanternsOn ? "#e04832" : "#7c261c";
+    ctx.beginPath();
+    ctx.ellipse(0, 28, 11, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner bright core
+    if (state.lanternsOn) {
+      ctx.fillStyle = "rgba(255, 224, 132, 0.65)";
+      ctx.beginPath();
+      ctx.ellipse(0, 28, 5, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Top & bottom gold caps + tassel
+    ctx.fillStyle = "#d9ae4e";
+    ctx.fillRect(-6, 13, 12, 3);
+    ctx.fillRect(-6, 40, 12, 3);
+    ctx.strokeStyle = "#d9ae4e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 43);
+    ctx.lineTo(0, 54);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ---------- 4. JADE TERRACE PLATFORMS & BALUSTRADES ----------
+  function drawJadeTerrace() {
+    const cx = W / 2;
+
+    // Upper jade terrace deck
+    const topDeck = ctx.createLinearGradient(0, 386, 0, 466);
+    topDeck.addColorStop(0, "#76bfa4");
+    topDeck.addColorStop(0.5, "#519b82");
+    topDeck.addColorStop(1, "#357360");
+    ctx.fillStyle = topDeck;
+    ctx.beginPath();
+    ctx.moveTo(cx - 320, 388);
+    ctx.lineTo(cx + 320, 388);
+    ctx.lineTo(cx + 370, 444);
+    ctx.lineTo(cx - 370, 444);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle geometric jade tile grid on the upper terrace
+    ctx.strokeStyle = "rgba(220, 255, 238, 0.22)";
+    ctx.lineWidth = 1.2;
+    for (let i = -5; i <= 5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + i * 56, 388);
+      ctx.lineTo(cx + i * 65, 444);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - 342, 415);
+    ctx.lineTo(cx + 342, 415);
+    ctx.stroke();
+
+    // Vertical carved jade cliff face of the terrace
+    const edgeGrad = ctx.createLinearGradient(0, 444, 0, 476);
+    edgeGrad.addColorStop(0, "#2f6b5a");
+    edgeGrad.addColorStop(1, "#1a4036");
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(cx - 370, 444, 740, 32);
+
+    // Carved gold-tinted cloud-key border along the jade fascia
+    ctx.strokeStyle = "rgba(222, 240, 200, 0.3)";
+    ctx.lineWidth = 1.5;
+    for (let bx = cx - 348; bx <= cx + 318; bx += 44) {
+      ctx.strokeRect(bx, 452, 32, 16);
+    }
+
+    // Carved jade balustrades left & right of central staircase
+    drawJadeBalustrade(cx - 365, 416, 275);
+    drawJadeBalustrade(cx + 90, 416, 275);
+
+    // Central stepped jade staircase
+    for (let s = 0; s < 4; s++) {
+      const sy = 438 + s * 10;
+      const sw = 152 + s * 14;
+      ctx.fillStyle = s % 2 === 0 ? "#85ccb1" : "#67b095";
+      ctx.fillRect(cx - sw / 2, sy, sw, 10);
+      ctx.fillStyle = "#2b5e4f";
+      ctx.fillRect(cx - sw / 2, sy + 8, sw, 2);
+    }
+
+    // Staircase cheek rails
+    ctx.fillStyle = "#9ad8bf";
+    ctx.beginPath();
+    ctx.moveTo(cx - 88, 434);
+    ctx.lineTo(cx - 72, 434);
+    ctx.lineTo(cx - 98, 478);
+    ctx.lineTo(cx - 114, 478);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(cx + 88, 434);
+    ctx.lineTo(cx + 72, 434);
+    ctx.lineTo(cx + 98, 478);
+    ctx.lineTo(cx + 114, 478);
+    ctx.closePath();
+    ctx.fill();
+
+    // Pair of bronze imperial incense burners flanking the stairs
+    drawIncenseBurner(cx - 118, 432, state.time);
+    drawIncenseBurner(cx + 118, 432, state.time + 1.8);
+  }
+
+  function drawJadeBalustrade(x, y, width) {
+    // Top rail
+    ctx.fillStyle = "#a3e0c8";
+    ctx.fillRect(x, y, width, 7);
+    // Bottom curb
+    ctx.fillStyle = "#488773";
+    ctx.fillRect(x, y + 25, width, 6);
+
+    // Posts & carved panels
+    const postCount = 5;
+    const step = width / (postCount - 1);
+    for (let i = 0; i < postCount; i++) {
+      const px = x + i * step;
+      if (i < postCount - 1) {
+        ctx.fillStyle = "rgba(116, 189, 162, 0.78)";
+        ctx.fillRect(px + 6, y + 8, step - 12, 16);
+        ctx.strokeStyle = "#d9f7ea";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 10, y + 11, step - 20, 10);
+      }
+      ctx.fillStyle = "#95d6bc";
+      ctx.fillRect(px - 5, y - 5, 10, 36);
+      // Lotus-bud finial on post
+      ctx.fillStyle = "#c8f0df";
+      ctx.beginPath();
+      ctx.arc(px, y - 8, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawIncenseBurner(x, y, t) {
+    // Soft shadow
+    ctx.fillStyle = "rgba(14, 34, 28, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2, 16, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bronze legs
+    ctx.fillStyle = "#5c4a2e";
+    ctx.fillRect(x - 10, y - 8, 3, 10);
+    ctx.fillRect(x + 7, y - 8, 3, 10);
+
+    // Body
+    ctx.fillStyle = "#7a6139";
+    ctx.beginPath();
+    ctx.ellipse(x, y - 13, 13, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#c89d54";
+    ctx.fillRect(x - 14, y - 20, 28, 4);
+
+    // Drifting incense smoke wisps
+    ctx.save();
+    ctx.strokeStyle = "rgba(245, 240, 228, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const sy = y - 22 - i * 8;
+      const sx = x + Math.sin(t * 1.6 + i * 0.9) * (3 + i * 0.9);
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- 5. KOI PONDS & LOTUS PADS ----------
+  function drawPonds(p, t) {
+    drawSinglePond(245, 595, 195, 68, p, t, 0);
+    drawSinglePond(1035, 595, 195, 68, p, t, 1.4);
+  }
+
+  function drawSinglePond(cx, cy, rx, ry, p, t, phase) {
+    // Stone bank rim
+    ctx.fillStyle = "#5e6a63";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + 10, ry + 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Water gradient
+    const wg = ctx.createRadialGradient(cx - 30, cy - 18, 12, cx, cy, rx);
+    wg.addColorStop(0, p.waterTop);
+    wg.addColorStop(1, p.waterBot);
+    ctx.fillStyle = wg;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft water ripples
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.strokeStyle = "rgba(180, 232, 230, 0.2)";
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 3; i++) {
+      const r = 18 + ((t * 14 + i * 32 + phase * 20) % 90);
+      ctx.beginPath();
+      ctx.ellipse(cx + (i - 1) * 46, cy + (i % 2 === 0 ? -8 : 12), r, r * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Draw koi inside this pond
+    for (const k of koiFish) {
+      const inThisPond = (cx < W / 2 && k.x < W / 2) || (cx > W / 2 && k.x > W / 2);
+      if (inThisPond) drawKoi(k, t);
+    }
+    ctx.restore();
+
+    // Lotus pads & blossoms
+    const pads = [
+      { dx: -rx * 0.55, dy: -ry * 0.22, r: 22, flower: true },
+      { dx: -rx * 0.34, dy: ry * 0.28, r: 17, flower: false },
+      { dx: rx * 0.42, dy: -ry * 0.14, r: 20, flower: true },
+      { dx: rx * 0.58, dy: ry * 0.26, r: 15, flower: false },
+    ];
+    for (const pad of pads) {
+      const px = cx + pad.dx;
+      const py = cy + pad.dy + Math.sin(t * 1.2 + pad.dx) * 1.5;
+      ctx.fillStyle = "#3f7c54";
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.ellipse(px, py, pad.r, pad.r * 0.56, 0, 0.25, Math.PI * 2 - 0.1);
+      ctx.closePath();
+      ctx.fill();
+
+      if (pad.flower) {
+        drawLotusFlower(px + 2, py - 4);
+      }
+    }
+  }
+
+  function drawKoi(k, t) {
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.rotate(k.angle);
+
+    // Subtle tail wag
+    const wag = Math.sin(t * 6 + k.tail) * 3;
+    ctx.fillStyle = k.color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, k.size, k.size * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(-k.size * 0.85, 0);
+    ctx.lineTo(-k.size * 1.45, -4 + wag);
+    ctx.lineTo(-k.size * 1.45, 4 + wag);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = k.spot;
+    ctx.beginPath();
+    ctx.ellipse(k.size * 0.22, -1, k.size * 0.32, k.size * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawLotusFlower(x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#f2a7bc";
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.ellipse(i * 3.5, Math.abs(i) * 1.2, 4, 8, i * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#ffd966";
+    ctx.beginPath();
+    ctx.arc(0, 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- 6. WINDING STONE PATHWAYS ----------
+  function drawStonePathways() {
+    // Soft compacted gravel bed underneath central path
+    ctx.fillStyle = "rgba(38, 46, 40, 0.45)";
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 62, 468);
+    ctx.lineTo(W / 2 + 62, 468);
+    ctx.quadraticCurveTo(W / 2 + 108, 600, W / 2 + 92, H);
+    ctx.lineTo(W / 2 - 92, H);
+    ctx.quadraticCurveTo(W / 2 - 68, 600, W / 2 - 62, 468);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const s of pathSlabs) {
+      const base = 165 + s.shade;
+      const g = ctx.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
+      g.addColorStop(0, `rgb(${base + 14}, ${base + 18}, ${base + 14})`);
+      g.addColorStop(1, `rgb(${base - 18}, ${base - 12}, ${base - 14})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(s.x, s.y, s.w, s.h, 5);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(34, 48, 38, 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+  }
+
+  // ---------- 7. DECORATIVE PLANTS: BAMBOO, PINES & BLOSSOM TREES ----------
+  function drawBambooCluster(x, baseY, stalks, t, dir = 1) {
+    for (let i = 0; i < stalks; i++) {
+      const offset = (i - (stalks - 1) / 2) * 14;
+      const height = 140 + (i % 3) * 32;
+      const sway = Math.sin(t * 1.1 + i * 0.8 + x * 0.01) * 8;
+      const sx = x + offset;
+
+      ctx.strokeStyle = i % 2 === 0 ? "#3f6e44" : "#558a55";
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx, baseY);
+      ctx.quadraticCurveTo(sx + sway * 0.4, baseY - height * 0.5, sx + sway + dir * 8, baseY - height);
+      ctx.stroke();
+
+      // Bamboo leaf sprays
+      const tipX = sx + sway + dir * 8;
+      const tipY = baseY - height;
+      ctx.fillStyle = i % 2 === 0 ? "#5a9a58" : "#76b86b";
+      for (let l = 0; l < 5; l++) {
+        ctx.save();
+        ctx.translate(tipX + (l - 2) * 8, tipY + (l % 2) * 18);
+        ctx.rotate((l - 2) * 0.35 + sway * 0.015);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 14, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawBlossomTree(x, y, flip = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(flip, 1);
+
+    // Gnarled plum/cherry trunk & branches
+    ctx.strokeStyle = "#463029";
+    ctx.lineCap = "round";
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-18, -80, 22, -148);
+    ctx.stroke();
+
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(8, -112);
+    ctx.quadraticCurveTo(68, -140, 128, -124);
+    ctx.moveTo(14, -138);
+    ctx.quadraticCurveTo(-30, -178, -68, -172);
+    ctx.stroke();
+
+    // Layered blossom canopy puffs
+    const puffs = [
+      { cx: 24, cy: -168, r: 44, col: "#e99bb2" },
+      { cx: 88, cy: -146, r: 40, col: "#f2b3c6" },
+      { cx: 126, cy: -128, r: 30, col: "#f9d0dc" },
+      { cx: -32, cy: -182, r: 36, col: "#f2b3c6" },
+      { cx: -64, cy: -172, r: 28, col: "#fde0e8" },
+      { cx: 48, cy: -194, r: 32, col: "#fde0e8" },
+    ];
+    for (const pf of puffs) {
+      ctx.fillStyle = pf.col;
+      ctx.beginPath();
+      ctx.arc(pf.cx, pf.cy, pf.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBonsaiPlanter(x, y) {
+    // Ceramic imperial planter pot
+    ctx.fillStyle = "#2b5e63";
+    ctx.beginPath();
+    ctx.moveTo(x - 22, y - 22);
+    ctx.lineTo(x + 22, y - 22);
+    ctx.lineTo(x + 15, y);
+    ctx.lineTo(x - 15, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#d9ae4e";
+    ctx.fillRect(x - 24, y - 25, 48, 4);
+
+    // Sculpted mini pine trunk & cloud pads
+    ctx.strokeStyle = "#4d3629";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 22);
+    ctx.quadraticCurveTo(x - 10, y - 42, x + 8, y - 58);
+    ctx.stroke();
+
+    ctx.fillStyle = "#2f5f42";
+    ctx.beginPath();
+    ctx.ellipse(x - 10, y - 48, 18, 9, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(x + 12, y - 62, 22, 10, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawForegroundStoneLantern(x, y) {
+    ctx.fillStyle = "#95a19a";
+    // Base
+    ctx.fillRect(x - 18, y - 8, 36, 8);
+    // Pedestal
+    ctx.fillRect(x - 7, y - 34, 14, 26);
+    // Light chamber
+    ctx.fillStyle = state.lanternsOn ? "#ffd884" : "#5e6a63";
+    ctx.fillRect(x - 10, y - 52, 20, 18);
+    if (state.lanternsOn) {
+      const g = ctx.createRadialGradient(x, y - 43, 3, x, y - 43, 42);
+      g.addColorStop(0, "rgba(255, 210, 110, 0.55)");
+      g.addColorStop(1, "rgba(255, 190, 80, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y - 43, 42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Stone pagoda cap
+    ctx.fillStyle = "#7b8882";
+    ctx.beginPath();
+    ctx.moveTo(x - 24, y - 52);
+    ctx.quadraticCurveTo(x, y - 70, x + 24, y - 52);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // ---------- 8. PARTICLES & ATMOSPHERIC VIGNETTE ----------
+  function updateAndDrawParticles(t) {
+    // Koi movement
+    for (const k of koiFish) {
+      const cx = k.x < W / 2 ? 245 : 1035;
+      const cy = 595;
+      k.angle += Math.sin(t * 0.7 + k.tail) * 0.012;
+      k.x += Math.cos(k.angle) * k.speed;
+      k.y += Math.sin(k.angle) * k.speed * 0.65;
+      const dx = (k.x - cx) / 145;
+      const dy = (k.y - cy) / 42;
+      if (dx * dx + dy * dy > 1) {
+        k.angle = Math.atan2(cy - k.y, cx - k.x);
+      }
+    }
+
+    // Falling blossom petals
+    for (const pt of petals) {
+      pt.x += pt.vx + Math.sin(t + pt.sway) * 0.35;
+      pt.y += pt.vy;
+      pt.rot += pt.vrot;
+      if (pt.x > W + 20) pt.x = -20;
+      if (pt.y > H + 20) {
+        pt.y = -20;
+        pt.x = (pt.x + 210) % W;
+      }
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size, pt.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Drifting golden spirit motes
+    for (const m of motes) {
+      const mx = m.x + Math.sin(t * m.speed + m.phase) * 18;
+      const my = m.y + Math.cos(t * m.speed * 0.8 + m.phase) * 12;
+      const alpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(t * 2 + m.phase));
+      ctx.fillStyle = `rgba(255, 224, 138, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle cinematic edge vignette
+    const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.28, W / 2, H / 2, W * 0.65);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(10, 12, 12, 0.38)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ---------- MAIN RENDER LOOP ----------
+  function render(now) {
+    state.time = now * 0.001;
+    const t = state.time;
+    const p = getPalette();
+
+    drawSkyAndMountains(p, t);
+    drawCourtyardBase(p);
+
+    // Midground bamboo groves behind terrace edges
+    drawBambooCluster(105, 420, 6, t, 1);
+    drawBambooCluster(1175, 420, 6, t, -1);
+
+    drawImperialPavilion(t);
+    drawJadeTerrace();
+    drawPonds(p, t);
+    drawStonePathways();
+
+    // Decorative bonsai planters flanking the pavilion terrace steps
+    drawBonsaiPlanter(W / 2 - 148, 492);
+    drawBonsaiPlanter(W / 2 + 148, 492);
+
+    // Foreground framing blossom trees and stone lanterns
+    drawBlossomTree(68, 565, 1);
+    drawBlossomTree(W - 68, 565, -1);
+    drawForegroundStoneLantern(470, 562);
+    drawForegroundStoneLantern(810, 562);
+
+    updateAndDrawParticles(t);
+
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
