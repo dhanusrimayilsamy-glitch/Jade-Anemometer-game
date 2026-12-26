@@ -77,6 +77,159 @@
     }
   }
 
+  // Large stone counterweight obstacles that gradually develop cracks during gameplay
+  const counterweights = [
+    { x: 520, y: 632, r: 28, crackLevel: 0, lastStage: 0, label: "WEST WEIGHT" },
+    { x: 760, y: 632, r: 28, crackLevel: 0, lastStage: 0, label: "EAST WEIGHT" },
+  ];
+
+  // Animated stone dust / chip bursts emitted whenever a crack expands
+  const crackParticles = [];
+
+  function spawnCrackBurst(x, y, isCritical) {
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 28 + Math.random() * 52;
+      crackParticles.push({
+        x,
+        y: y - 28,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 20,
+        life: 0,
+        maxLife: 0.5 + Math.random() * 0.35,
+        size: 2 + Math.random() * 2.5,
+        color: isCritical ? "#ff9970" : "#c7ccc9",
+      });
+    }
+  }
+
+  function updateCounterweights(dt) {
+    // Update active crack chip particles
+    for (let i = crackParticles.length - 1; i >= 0; i--) {
+      const pt = crackParticles[i];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        crackParticles.splice(i, 1);
+        continue;
+      }
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += 120 * dt;
+    }
+
+    if (state.status !== "playing") return;
+    const rate = state.balanced ? 0 : 0.024; // cracks build faster while wind is unbalanced
+    for (const cw of counterweights) {
+      cw.crackLevel = Math.min(1, cw.crackLevel + rate * dt);
+      const stage = Math.min(5, Math.ceil(cw.crackLevel * 5));
+      if (stage > cw.lastStage) {
+        cw.lastStage = stage;
+        spawnCrackBurst(cw.x, cw.y, stage >= 4);
+      }
+      if (cw.crackLevel >= 1 && state.status === "playing") {
+        state.status = "lost";
+      }
+    }
+  }
+
+  function drawCrackParticles() {
+    for (const pt of crackParticles) {
+      const alpha = 1 - pt.life / pt.maxLife;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawCounterweight(cw, t) {
+    const tremor = cw.crackLevel > 0.65 ? Math.sin(t * 28 + cw.x) * (cw.crackLevel - 0.5) * 3 : 0;
+    ctx.save();
+    ctx.translate(cw.x + tremor, cw.y);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(8, 14, 12, 0.55)";
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 34, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Heavy carved stone block
+    const g = ctx.createLinearGradient(-26, -54, 26, 6);
+    g.addColorStop(0, "#7b8480");
+    g.addColorStop(0.55, "#505955");
+    g.addColorStop(1, "#2f3633");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(-26, -52, 52, 56, 8);
+    ctx.fill();
+
+    // Bronze hoist ring at top
+    ctx.strokeStyle = "#b89046";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -56, 7, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Engraved stone border
+    ctx.strokeStyle = "rgba(210, 224, 214, 0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-19, -43, 38, 38);
+
+    // Gradually developing branching cracks
+    if (cw.crackLevel > 0.05) {
+      const stages = Math.min(5, Math.ceil(cw.crackLevel * 5));
+      const crackPaths = [
+        [[-8, -42], [-2, -28], [4, -18]],
+        [[4, -18], [14, -8], [18, -2]],
+        [[-2, -28], [-14, -20], [-20, -10]],
+        [[10, -40], [6, -29], [14, -22]],
+        [[-10, -12], [-3, -4], [6, 2]],
+      ];
+
+      ctx.lineCap = "round";
+      ctx.strokeStyle = cw.crackLevel > 0.7 ? "#ff9970" : "#1b1f1e";
+      ctx.lineWidth = 1.6 + cw.crackLevel * 1.4;
+      for (let i = 0; i < stages; i++) {
+        const pts = crackPaths[i];
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+        ctx.stroke();
+      }
+    }
+
+    // Condition warning indicator bar above each counterweight
+    const integrity = Math.max(0, 1 - cw.crackLevel);
+    const barW = 48;
+    const barH = 5;
+    const statusColor =
+      cw.crackLevel >= 0.7 ? "#ff7b61" : cw.crackLevel >= 0.35 ? "#f2cf74" : "#6ee0b4";
+    const statusLabel =
+      cw.crackLevel >= 0.7 ? "CRITICAL !" : cw.crackLevel >= 0.35 ? "STRESSED" : "INTACT";
+
+    ctx.fillStyle = "rgba(15, 14, 12, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(-barW / 2 - 2, -72, barW + 4, barH + 4, 4);
+    ctx.fill();
+    ctx.fillStyle = statusColor;
+    ctx.beginPath();
+    ctx.roundRect(-barW / 2, -70, Math.max(2, barW * integrity), barH, 3);
+    ctx.fill();
+
+    const pulse = cw.crackLevel >= 0.7 ? 0.6 + 0.4 * Math.sin(t * 9) : 1;
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = statusColor;
+    ctx.font = "bold 9px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(statusLabel, 0, -75);
+
+    ctx.restore();
+  }
+
   // Ambient wind-stream ribbons so players can observe wind movement
   const streamRng = seeded(303);
   const windStreams = Array.from({ length: 14 }, () => ({
@@ -206,6 +359,11 @@
       if (n.hidden) n.discovered = false;
       spawnRotationFeedback(n, Math.PI / 8);
     });
+    for (const cw of counterweights) {
+      cw.crackLevel = 0;
+      cw.lastStage = 0;
+    }
+    crackParticles.length = 0;
   });
 
   // Allow clicking directly on a jade-tablet anemometer node to select it
@@ -312,16 +470,14 @@
       const nextX = Math.max(48, Math.min(W - 48, player.x + dx * player.speed * dt));
       const nextY = Math.max(400, Math.min(H - 28, player.y + dy * player.speed * dt));
 
-      // Keep player out of the left and right koi ponds (slide smoothly along axes)
-      const hitPondX =
-        isPointInPond(nextX, player.y, 245, 595, 195, 68) ||
-        isPointInPond(nextX, player.y, 1035, 595, 195, 68);
-      if (!hitPondX) player.x = nextX;
+      // Keep player out of the left/right koi ponds and stone counterweights
+      const hitObstacle = (px, py) =>
+        isPointInPond(px, py, 245, 595, 195, 68) ||
+        isPointInPond(px, py, 1035, 595, 195, 68) ||
+        counterweights.some((cw) => Math.hypot(px - cw.x, py - cw.y) < cw.r + player.radius * 0.75);
 
-      const hitPondY =
-        isPointInPond(player.x, nextY, 245, 595, 195, 68) ||
-        isPointInPond(player.x, nextY, 1035, 595, 195, 68);
-      if (!hitPondY) player.y = nextY;
+      if (!hitObstacle(nextX, player.y)) player.x = nextX;
+      if (!hitObstacle(player.x, nextY)) player.y = nextY;
 
       player.walkPhase += dt * 10;
     } else {
@@ -2038,6 +2194,7 @@
 
     updatePlayer(dt);
     updateAnemometers(dt);
+    updateCounterweights(dt);
 
     drawSkyAndMountains(p, t);
     drawCourtyardBase(p);
@@ -2068,6 +2225,8 @@
       { y: anemometers[3].y, draw: () => drawAnemometerNode(anemometers[3], state.selectedNodeIndex === 3, t) },
       { y: 562, draw: () => drawForegroundStoneLantern(470, 562) },
       { y: 562, draw: () => drawForegroundStoneLantern(810, 562) },
+      { y: counterweights[0].y, draw: () => drawCounterweight(counterweights[0], t) },
+      { y: counterweights[1].y, draw: () => drawCounterweight(counterweights[1], t) },
       { y: player.y, draw: () => drawPlayer() },
     ];
     drawables.sort((a, b) => a.y - b.y);
@@ -2082,6 +2241,7 @@
 
     updateAndDrawWindStreams(dt, t);
     updateAndDrawRotationEffects(dt);
+    drawCrackParticles();
     updateAndDrawParticles(t);
     drawNightVisibilityOverlay(t);
     drawWindGaugesAndStatus();
