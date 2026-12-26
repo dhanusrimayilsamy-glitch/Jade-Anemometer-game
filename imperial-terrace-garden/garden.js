@@ -21,7 +21,7 @@
     timeLeft: 60,
     status: "playing", // "playing" | "won" | "lost"
     spotlightAngle: 0.4,
-    spotlightSpeed: 0.78, // radians per second (heightened sweep challenge)
+    spotlightSpeed: 0.92, // radians per second (final survival sweep)
     spotlightSpread: 0.24, // half-angle of the cone (radians)
     spotlightRange: 760,
     score: 0,
@@ -119,7 +119,7 @@
     }
 
     if (state.status !== "playing") return;
-    const rate = state.balanced ? 0 : 0.024; // cracks build faster while wind is unbalanced
+    const rate = state.balanced ? 0 : 0.028; // survival crack pressure while unbalanced
     for (const cw of counterweights) {
       cw.crackLevel = Math.min(1, cw.crackLevel + rate * dt);
       const stage = Math.min(5, Math.ceil(cw.crackLevel * 5));
@@ -2000,7 +2000,7 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
-        `Victory!  ·  Time: ${mm}:${ss}  ·  Score: ${state.score}`,
+        `FINAL SURVIVAL CLEARED!  ·  ${mm}:${ss}  ·  Score: ${state.score}`,
         W / 2,
         by + bh / 2
       );
