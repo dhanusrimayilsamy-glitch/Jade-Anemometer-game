@@ -73,6 +73,16 @@ body {
   box-shadow: 0 0 10px rgba(78, 203, 159, 0.9);
 }
 
+.hint {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(20, 16, 13, 0.56);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: rgba(244, 231, 197, 0.9);
+}
+
 .controls {
   display: inline-flex;
   gap: 8px;

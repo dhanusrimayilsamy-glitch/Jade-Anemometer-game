@@ -11,6 +11,182 @@
     time: 0,
   };
 
+  // ---------- PLAYER CHARACTER STATE & INPUT ----------
+  const player = {
+    x: W / 2,
+    y: 560,
+    speed: 220, // pixels per second
+    radius: 16,
+    facing: "down", // "up" | "down" | "left" | "right"
+    moving: false,
+    walkPhase: 0,
+  };
+
+  const keys = new Set();
+  const MOVE_KEYS = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "KeyW",
+    "KeyA",
+    "KeyS",
+    "KeyD",
+  ]);
+
+  window.addEventListener("keydown", (e) => {
+    if (MOVE_KEYS.has(e.code)) {
+      e.preventDefault();
+      keys.add(e.code);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+  });
+
+  window.addEventListener("blur", () => {
+    keys.clear();
+  });
+
+  function isPointInPond(x, y, cx, cy, rx, ry) {
+    const dx = (x - cx) / (rx + player.radius * 0.65);
+    const dy = (y - cy) / (ry + player.radius * 0.65);
+    return dx * dx + dy * dy < 1;
+  }
+
+  function updatePlayer(dt) {
+    let dx = 0;
+    let dy = 0;
+
+    if (keys.has("ArrowLeft") || keys.has("KeyA")) dx -= 1;
+    if (keys.has("ArrowRight") || keys.has("KeyD")) dx += 1;
+    if (keys.has("ArrowUp") || keys.has("KeyW")) dy -= 1;
+    if (keys.has("ArrowDown") || keys.has("KeyS")) dy += 1;
+
+    player.moving = dx !== 0 || dy !== 0;
+
+    if (player.moving) {
+      // Normalize diagonal movement so speed is consistent in all directions
+      const len = Math.hypot(dx, dy);
+      dx /= len;
+      dy /= len;
+
+      if (Math.abs(dx) > Math.abs(dy)) {
+        player.facing = dx < 0 ? "left" : "right";
+      } else {
+        player.facing = dy < 0 ? "up" : "down";
+      }
+
+      const nextX = Math.max(48, Math.min(W - 48, player.x + dx * player.speed * dt));
+      const nextY = Math.max(400, Math.min(H - 28, player.y + dy * player.speed * dt));
+
+      // Keep player out of the left and right koi ponds (slide smoothly along axes)
+      const hitPondX =
+        isPointInPond(nextX, player.y, 245, 595, 195, 68) ||
+        isPointInPond(nextX, player.y, 1035, 595, 195, 68);
+      if (!hitPondX) player.x = nextX;
+
+      const hitPondY =
+        isPointInPond(player.x, nextY, 245, 595, 195, 68) ||
+        isPointInPond(player.x, nextY, 1035, 595, 195, 68);
+      if (!hitPondY) player.y = nextY;
+
+      player.walkPhase += dt * 10;
+    } else {
+      player.walkPhase = 0;
+    }
+  }
+
+  function drawPlayer() {
+    const { x, y, facing, moving, walkPhase } = player;
+    const bob = moving ? Math.abs(Math.sin(walkPhase)) * 4 : Math.sin(state.time * 2.2) * 1.2;
+    const stride = moving ? Math.sin(walkPhase) * 6 : 0;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Ground contact shadow
+    ctx.fillStyle = "rgba(10, 20, 16, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, -bob);
+
+    // Boots / feet
+    ctx.fillStyle = "#2b1d17";
+    ctx.beginPath();
+    ctx.ellipse(-6 + stride * 0.45, -1, 5, 3, 0, 0, Math.PI * 2);
+    ctx.ellipse(6 - stride * 0.45, -1, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing imperial jade & gold robe
+    const robeGrad = ctx.createLinearGradient(-14, -40, 14, -2);
+    robeGrad.addColorStop(0, "#b8362a");
+    robeGrad.addColorStop(0.55, "#8e241c");
+    robeGrad.addColorStop(1, "#5c1511");
+    ctx.fillStyle = robeGrad;
+    ctx.beginPath();
+    ctx.moveTo(-10, -36);
+    ctx.lineTo(10, -36);
+    ctx.lineTo(15 + stride * 0.2, -3);
+    ctx.lineTo(-15 - stride * 0.2, -3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gold inner trim & sash
+    ctx.fillStyle = "#e3ba5a";
+    ctx.fillRect(-11, -21, 22, 4);
+    ctx.beginPath();
+    ctx.moveTo(-3, -36);
+    ctx.lineTo(3, -36);
+    ctx.lineTo(0, -21);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wide sleeves
+    ctx.fillStyle = "#9e2b22";
+    ctx.beginPath();
+    ctx.ellipse(-12, -26 - stride * 0.15, 6, 10, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(12, -26 + stride * 0.15, 6, 10, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = "#f2cfb3";
+    ctx.beginPath();
+    ctx.arc(0, -47, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hair / imperial topknot bun
+    ctx.fillStyle = "#231a18";
+    ctx.beginPath();
+    ctx.arc(0, -50, 10.5, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -61, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Golden hairpin
+    ctx.strokeStyle = "#e7be5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-9, -61);
+    ctx.lineTo(9, -61);
+    ctx.stroke();
+
+    // Subtle directional eyes (hidden when facing up)
+    if (facing !== "up") {
+      const eyeOffsetX = facing === "left" ? -3.5 : facing === "right" ? 3.5 : 0;
+      ctx.fillStyle = "#231a18";
+      ctx.beginPath();
+      ctx.arc(-3.5 + eyeOffsetX, -46, 1.5, 0, Math.PI * 2);
+      ctx.arc(3.5 + eyeOffsetX, -46, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   document.getElementById("toggleLanterns").addEventListener("click", () => {
     state.lanternsOn = !state.lanternsOn;
   });
@@ -992,10 +1168,16 @@
   }
 
   // ---------- MAIN RENDER LOOP ----------
+  let lastTime = 0;
+
   function render(now) {
+    const dt = lastTime ? Math.min(0.05, (now - lastTime) * 0.001) : 0;
+    lastTime = now;
     state.time = now * 0.001;
     const t = state.time;
     const p = getPalette();
+
+    updatePlayer(dt);
 
     drawSkyAndMountains(p, t);
     drawCourtyardBase(p);
@@ -1013,11 +1195,20 @@
     drawBonsaiPlanter(W / 2 - 148, 492);
     drawBonsaiPlanter(W / 2 + 148, 492);
 
-    // Foreground framing blossom trees and stone lanterns
+    // Depth-sorted foreground stone lanterns & player character
+    if (player.y < 562) {
+      drawPlayer();
+      drawForegroundStoneLantern(470, 562);
+      drawForegroundStoneLantern(810, 562);
+    } else {
+      drawForegroundStoneLantern(470, 562);
+      drawForegroundStoneLantern(810, 562);
+      drawPlayer();
+    }
+
+    // Foreground framing blossom trees
     drawBlossomTree(68, 565, 1);
     drawBlossomTree(W - 68, 565, -1);
-    drawForegroundStoneLantern(470, 562);
-    drawForegroundStoneLantern(810, 562);
 
     updateAndDrawParticles(t);
 
