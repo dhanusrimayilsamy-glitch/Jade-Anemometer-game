@@ -227,6 +227,37 @@
     ctx.textBaseline = "bottom";
     ctx.fillText(statusLabel, 0, -75);
 
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -407,8 +438,8 @@
   ]);
 
   window.addEventListener("keydown", (e) => {
-    if (MOVE_KEYS.has(e.code)) {
-      e.preventDefault();
+    if (MOVE_KEYS.has(e.code) || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+      if (MOVE_KEYS.has(e.code)) e.preventDefault();
       keys.add(e.code);
       return;
     }
@@ -467,8 +498,9 @@
         player.facing = dy < 0 ? "up" : "down";
       }
 
-      const nextX = Math.max(48, Math.min(W - 48, player.x + dx * player.speed * dt));
-      const nextY = Math.max(400, Math.min(H - 28, player.y + dy * player.speed * dt));
+      const activeSpeed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 340 : 265;
+      const nextX = Math.max(48, Math.min(W - 48, player.x + dx * activeSpeed * dt));
+      const nextY = Math.max(400, Math.min(H - 28, player.y + dy * activeSpeed * dt));
 
       // Keep player out of the left/right koi ponds and stone counterweights
       const hitObstacle = (px, py) =>
@@ -479,7 +511,19 @@
       if (!hitObstacle(nextX, player.y)) player.x = nextX;
       if (!hitObstacle(player.x, nextY)) player.y = nextY;
 
-      player.walkPhase += dt * 10;
+      // Auto-select nearest anemometer station when repositioning close to it
+      let closestIdx = -1;
+      let closestDist = 115;
+      anemometers.forEach((n, idx) => {
+        const d = Math.hypot(player.x - n.x, player.y - n.y);
+        if (d < closestDist) {
+          closestDist = d;
+          closestIdx = idx;
+        }
+      });
+      if (closestIdx !== -1) state.selectedNodeIndex = closestIdx;
+
+      player.walkPhase += dt * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 14 : 10.5);
     } else {
       player.walkPhase = 0;
     }
@@ -569,6 +613,37 @@
       ctx.arc(-3.5 + eyeOffsetX, -46, 1.5, 0, Math.PI * 2);
       ctx.arc(3.5 + eyeOffsetX, -46, 1.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -1077,6 +1152,37 @@
     ctx.arc(cx - hw * 0.56, y - height - 2, 4, 0, Math.PI * 2);
     ctx.arc(cx + hw * 0.56, y - height - 2, 4, 0, Math.PI * 2);
     ctx.fill();
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1127,6 +1233,37 @@
     ctx.moveTo(0, 43);
     ctx.lineTo(0, 54);
     ctx.stroke();
+
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     ctx.restore();
   }
@@ -1276,6 +1413,37 @@
       else ctx.lineTo(sx, sy);
     }
     ctx.stroke();
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1369,6 +1537,37 @@
     ctx.beginPath();
     ctx.ellipse(k.size * 0.22, -1, k.size * 0.32, k.size * 0.18, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1385,6 +1584,37 @@
     ctx.beginPath();
     ctx.arc(0, 2, 3, 0, Math.PI * 2);
     ctx.fill();
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1484,6 +1714,37 @@
       ctx.beginPath();
       ctx.arc(pf.cx, pf.cy, pf.r, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -1641,6 +1902,37 @@
     ctx.closePath();
     ctx.fill();
 
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1684,6 +1976,37 @@
       ctx.arc(sx, sy, pairBalanced ? 4.5 : 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -1789,6 +2112,37 @@
       }
       ctx.stroke();
     }
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -2098,6 +2452,37 @@
       ctx.fillText(`${node.id} · ${deg}°`, 0, -95);
     }
 
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -2179,6 +2564,37 @@
     ctx.arc(originX, originY, state.spotlightRange, a1, a2);
     ctx.closePath();
     ctx.fill();
+    // Subtle repositioning guide arrow toward the nearest unbalanced node
+    if (state.status === "playing" && !state.balanced) {
+      let targetNode = null;
+      let bestDist = Infinity;
+      for (const n of anemometers) {
+        const isBal = Math.abs(n.windSpeed - state.targetWindSpeed) <= state.tolerance;
+        if (!isBal) {
+          const d = Math.hypot(player.x - n.x, player.y - n.y);
+          if (d < bestDist) {
+            bestDist = d;
+            targetNode = n;
+          }
+        }
+      }
+      if (targetNode && bestDist > 90) {
+        const a = Math.atan2(targetNode.y - player.y, targetNode.x - player.x);
+        const stressed = counterweights.some((cw) => cw.crackLevel >= 0.35);
+        ctx.save();
+        ctx.translate(Math.cos(a) * 32, -22 + Math.sin(a) * 20);
+        ctx.rotate(a);
+        ctx.fillStyle = stressed ? "#ff9970" : "#f7d778";
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
