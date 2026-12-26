@@ -7,7 +7,7 @@
 
   const state = {
     lanternsOn: true,
-    mood: "dusk", // "dusk" | "dawn"
+    mood: "night", // "night" | "dusk" | "dawn"
     time: 0,
     selectedNodeIndex: 0,
     windAngle: 0, // ambient breeze direction (radians, 0 = east)
@@ -20,6 +20,10 @@
     roundDuration: 45,
     timeLeft: 45,
     status: "playing", // "playing" | "won" | "lost"
+    spotlightAngle: 0.4,
+    spotlightSpeed: 0.65, // radians per second
+    spotlightSpread: 0.24, // half-angle of the cone (radians)
+    spotlightRange: 760,
   };
 
   // Visual feedback bursts spawned on every rotor rotation
@@ -96,26 +100,32 @@
       rotorPhase: 0,
       spinSpeed: 2.2,
       windSpeed: 85,
+      hidden: false,
+      discovered: true,
     },
     {
       id: "NW",
       label: "NW Tower",
-      x: 240,
+      x: 160,
       y: 382,
       angle: (Math.PI * 2) / 3, // 120 deg
       rotorPhase: 0.9,
       spinSpeed: 2.2,
       windSpeed: 40,
+      hidden: true,
+      discovered: false,
     },
     {
       id: "NE",
       label: "NE Tower",
-      x: 1040,
+      x: 1120,
       y: 382,
       angle: Math.PI / 6, // 30 deg
       rotorPhase: 2.5,
       spinSpeed: 2.2,
       windSpeed: 90,
+      hidden: true,
+      discovered: false,
     },
     {
       id: "EAST",
@@ -126,6 +136,8 @@
       rotorPhase: 1.8,
       spinSpeed: 2.2,
       windSpeed: 25,
+      hidden: false,
+      discovered: true,
     },
   ];
 
@@ -163,6 +175,7 @@
     const scrambleOffsets = [0.6, 2.2, 3.6, 4.9];
     anemometers.forEach((n, i) => {
       n.angle = (state.windAngle + scrambleOffsets[i]) % (Math.PI * 2);
+      if (n.hidden) n.discovered = false;
       spawnRotationFeedback(n, Math.PI / 8);
     });
   });
@@ -382,7 +395,9 @@
   });
 
   document.getElementById("toggleAtmosphere").addEventListener("click", () => {
-    state.mood = state.mood === "dusk" ? "dawn" : "dusk";
+    const order = ["night", "dusk", "dawn"];
+    const nextIdx = (order.indexOf(state.mood) + 1) % order.length;
+    state.mood = order[nextIdx];
   });
 
   // Deterministic pseudo-random helper so garden textures stay consistent every frame
@@ -485,8 +500,40 @@
 
   const pathSlabs = generatePathSlabs();
 
-  // Palette switcher for dusk vs dawn mood
+  // Precompute twinkling stars for the night garden sky
+  const starRng = seeded(909);
+  const stars = Array.from({ length: 58 }, () => ({
+    x: starRng() * W,
+    y: starRng() * 270,
+    r: 0.8 + starRng() * 1.6,
+    phase: starRng() * Math.PI * 2,
+  }));
+
+  // Offscreen canvas for night-time limited visibility darkness mask
+  const lightCanvas = document.createElement("canvas");
+  lightCanvas.width = W;
+  lightCanvas.height = H;
+  const lightCtx = lightCanvas.getContext("2d");
+
+  // Palette switcher for night / dusk / dawn mood
   function getPalette() {
+    if (state.mood === "night") {
+      return {
+        skyTop: "#070c18",
+        skyMid: "#101c30",
+        skyLow: "#1e2e44",
+        sun: "#e6eef8",
+        sunGlow: "rgba(170, 200, 235, 0.28)",
+        mountainFar: "#142030",
+        mountainNear: "#0c1520",
+        cloud: "rgba(120, 148, 178, 0.14)",
+        mist: "rgba(130, 165, 200, 0.08)",
+        groundTop: "#14231d",
+        groundLow: "#0b1411",
+        waterTop: "#0e2933",
+        waterBot: "#07161d",
+      };
+    }
     if (state.mood === "dawn") {
       return {
         skyTop: "#365c7d",
@@ -545,6 +592,17 @@
     ctx.beginPath();
     ctx.arc(sunX, sunY, 44, 0, Math.PI * 2);
     ctx.fill();
+
+    // Twinkling stars in night mode
+    if (state.mood === "night") {
+      for (const st of stars) {
+        const a = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + st.phase));
+        ctx.fillStyle = `rgba(232, 242, 255, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     // Soft scrolling ink-wash clouds
     ctx.fillStyle = p.cloud;
@@ -1456,6 +1514,32 @@
       n.spinSpeed = 1.2 + (n.windSpeed / 100) * 6.2;
       n.rotorPhase += n.spinSpeed * dt;
 
+      // Discover hidden nodes when swept by the rotating spotlight or approached by the player
+      if (!n.discovered) {
+        const nearPlayer = Math.hypot(player.x - n.x, player.y - n.y) < 125;
+        const dx = n.x - W / 2;
+        const dy = n.y - 46 - 178;
+        const dist = Math.hypot(dx, dy);
+        const angleToNode = Math.atan2(dy, dx);
+        let diff = Math.abs(angleToNode - state.spotlightAngle);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        const inSpotlight =
+          state.mood === "night" && dist <= state.spotlightRange && diff <= state.spotlightSpread;
+
+        if (inSpotlight || nearPlayer || state.mood !== "night") {
+          n.discovered = true;
+          rotationEffects.push({
+            x: n.x,
+            y: n.y - 72,
+            life: 0,
+            maxLife: 1.0,
+            color: "#8cf0c8",
+            deltaLabel: "NODE DISCOVERED!",
+            isCardinal: true,
+          });
+        }
+      }
+
       // Accumulate rotor vector to steer the garden's effective wind direction
       sumCos += Math.cos(n.angle);
       sumSin += Math.sin(n.angle);
@@ -1555,17 +1639,23 @@
       ctx.lineWidth = selected || inTarget ? 2 : 1;
       ctx.stroke();
 
-      // Label & numeric wind speed
+      // Label & numeric wind speed (conceal hidden nodes until revealed by spotlight)
       ctx.fillStyle = "#f4e7c5";
       ctx.font = "bold 11px Georgia, serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${idx + 1} · ${node.id}${inTarget ? " ✓" : ""}`, x + 12, y + 14);
-
-      ctx.fillStyle = inTarget ? "#8cf0c8" : "#f7d778";
-      ctx.font = "bold 11px Georgia, serif";
-      ctx.textAlign = "right";
-      ctx.fillText(`${node.windSpeed} / ${state.targetWindSpeed}`, x + panelW - 12, y + 14);
+      if (!node.discovered) {
+        ctx.fillStyle = "rgba(244, 231, 197, 0.5)";
+        ctx.fillText(`${idx + 1} · HIDDEN`, x + 12, y + 14);
+        ctx.textAlign = "right";
+        ctx.fillText("? / ?", x + panelW - 12, y + 14);
+      } else {
+        ctx.fillText(`${idx + 1} · ${node.id}${inTarget ? " ✓" : ""}`, x + 12, y + 14);
+        ctx.fillStyle = inTarget ? "#8cf0c8" : "#f7d778";
+        ctx.font = "bold 11px Georgia, serif";
+        ctx.textAlign = "right";
+        ctx.fillText(`${node.windSpeed} / ${state.targetWindSpeed}`, x + panelW - 12, y + 14);
+      }
 
       // Gauge track
       const bx = x + 12;
@@ -1825,6 +1915,87 @@
     ctx.restore();
   }
 
+  function drawNightVisibilityOverlay(t) {
+    if (state.mood !== "night") return;
+
+    // Sweep the rotating spotlight smoothly across the terrace garden
+    const originX = W / 2;
+    const originY = 178; // top lantern beacon of the central imperial pavilion
+    state.spotlightAngle = Math.PI / 2 + Math.sin(t * state.spotlightSpeed) * 1.15;
+
+    lightCtx.clearRect(0, 0, W, H);
+    lightCtx.fillStyle = "rgba(4, 7, 15, 0.84)";
+    lightCtx.fillRect(0, 0, W, H);
+
+    // Cut soft radial visibility pools & rotating spotlight cone out of the darkness mask
+    lightCtx.globalCompositeOperation = "destination-out";
+
+    const cutLight = (lx, ly, r, strength = 1) => {
+      const g = lightCtx.createRadialGradient(lx, ly, r * 0.12, lx, ly, r);
+      g.addColorStop(0, `rgba(0,0,0,${strength})`);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      lightCtx.fillStyle = g;
+      lightCtx.beginPath();
+      lightCtx.arc(lx, ly, r, 0, Math.PI * 2);
+      lightCtx.fill();
+    };
+
+    // Rotating spotlight cone carving open a narrow section of the night garden
+    const a1 = state.spotlightAngle - state.spotlightSpread;
+    const a2 = state.spotlightAngle + state.spotlightSpread;
+    const coneGrad = lightCtx.createRadialGradient(
+      originX,
+      originY,
+      18,
+      originX,
+      originY,
+      state.spotlightRange
+    );
+    coneGrad.addColorStop(0, "rgba(0,0,0,1)");
+    coneGrad.addColorStop(0.7, "rgba(0,0,0,0.92)");
+    coneGrad.addColorStop(1, "rgba(0,0,0,0)");
+    lightCtx.fillStyle = coneGrad;
+    lightCtx.beginPath();
+    lightCtx.moveTo(originX, originY);
+    lightCtx.arc(originX, originY, state.spotlightRange, a1, a2);
+    lightCtx.closePath();
+    lightCtx.fill();
+
+    // Small personal glow around the player
+    cutLight(player.x, player.y - 28, 110, 0.85);
+
+    // Soft glow around the selected anemometer node ONLY once discovered
+    const sel = anemometers[state.selectedNodeIndex];
+    if (sel && sel.discovered) cutLight(sel.x, sel.y - 46, 85, 0.7);
+
+    // Subtle beacon halo at the spotlight origin
+    cutLight(originX, originY, 72, 0.9);
+
+    lightCtx.globalCompositeOperation = "source-over";
+    ctx.drawImage(lightCanvas, 0, 0);
+
+    // Additive warm volumetric beam tint for the rotating spotlight
+    ctx.save();
+    const beamTint = ctx.createRadialGradient(
+      originX,
+      originY,
+      12,
+      originX,
+      originY,
+      state.spotlightRange
+    );
+    beamTint.addColorStop(0, "rgba(255, 232, 168, 0.28)");
+    beamTint.addColorStop(0.6, "rgba(255, 218, 138, 0.08)");
+    beamTint.addColorStop(1, "rgba(255, 218, 138, 0)");
+    ctx.fillStyle = beamTint;
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.arc(originX, originY, state.spotlightRange, a1, a2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   // ---------- MAIN RENDER LOOP ----------
   let lastTime = 0;
 
@@ -1848,9 +2019,9 @@
     drawImperialPavilion(t);
     drawJadeTerrace();
 
-    // Garden wind towers hosting the NW and NE anemometer nodes
-    drawGardenTower(240, 444);
-    drawGardenTower(1040, 444);
+    // Garden wind towers hosting the outer hidden NW and NE anemometer nodes
+    drawGardenTower(160, 444);
+    drawGardenTower(1120, 444);
 
     drawPonds(p, t);
     drawStonePathways();
@@ -1882,6 +2053,7 @@
     updateAndDrawWindStreams(dt, t);
     updateAndDrawRotationEffects(dt);
     updateAndDrawParticles(t);
+    drawNightVisibilityOverlay(t);
     drawWindGaugesAndStatus();
 
     requestAnimationFrame(render);
