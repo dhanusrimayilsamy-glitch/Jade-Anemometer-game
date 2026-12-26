@@ -17,6 +17,9 @@
     tolerance: 7,
     balancedCount: 0,
     balanced: false,
+    roundDuration: 45,
+    timeLeft: 45,
+    status: "playing", // "playing" | "won" | "lost"
   };
 
   // Visual feedback bursts spawned on every rotor rotation
@@ -135,6 +138,7 @@
   ];
 
   function rotateSelectedNode(deltaRad) {
+    if (state.status !== "playing") return;
     const node = anemometers[state.selectedNodeIndex];
     if (!node) return;
     node.angle = (node.angle + deltaRad + Math.PI * 2) % (Math.PI * 2);
@@ -150,10 +154,12 @@
   });
 
   document.getElementById("resetPuzzle").addEventListener("click", () => {
-    // Shift ambient breeze and target zone slightly, then scramble all 4 rotors
+    // Shift ambient breeze and target zone slightly, reset timer, and scramble all 4 rotors
     state.windAngle = (state.windAngle + Math.PI / 3) % (Math.PI * 2);
     const targets = [55, 65, 75, 80];
     state.targetWindSpeed = targets[Math.floor(Math.random() * targets.length)];
+    state.timeLeft = state.roundDuration;
+    state.status = "playing";
     const scrambleOffsets = [0.6, 2.2, 3.6, 4.9];
     anemometers.forEach((n, i) => {
       n.angle = (state.windAngle + scrambleOffsets[i]) % (Math.PI * 2);
@@ -1466,6 +1472,17 @@
     ).length;
     state.balancedCount = balancedCount;
     state.balanced = balancedCount === anemometers.length;
+
+    if (state.status === "playing") {
+      if (state.balanced) {
+        state.status = "won";
+      } else {
+        state.timeLeft = Math.max(0, state.timeLeft - dt);
+        if (state.timeLeft <= 0) {
+          state.status = "lost";
+        }
+      }
+    }
   }
 
   function updateAndDrawWindStreams(dt, t) {
@@ -1583,15 +1600,20 @@
       ctx.restore();
     }
 
-    // Success banner when all 4 wind-speed gauges are balanced, otherwise compact wind compass
-    if (state.balanced) {
-      const bw = 430;
+    // Top-center status banner: Victory / Time Up / Live Countdown Timer
+    const secs = Math.ceil(state.timeLeft);
+    const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+    const ss = String(secs % 60).padStart(2, "0");
+    const urgent = state.status === "playing" && state.timeLeft <= 10;
+
+    if (state.status === "won") {
+      const bw = 440;
       const bh = 42;
       const bx = (W - bw) / 2;
       const by = 22;
 
       ctx.save();
-      ctx.fillStyle = "rgba(18, 42, 34, 0.88)";
+      ctx.fillStyle = "rgba(18, 42, 34, 0.9)";
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 21);
       ctx.fill();
@@ -1603,42 +1625,65 @@
       ctx.font = "bold 14px Georgia, serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("All Towers Balanced  ·  Imperial Wind Circuit Harmonized!", W / 2, by + bh / 2);
+      ctx.fillText(`All Towers Balanced!  ·  Time Left: ${mm}:${ss}`, W / 2, by + bh / 2);
+      ctx.restore();
+    } else if (state.status === "lost") {
+      const bw = 430;
+      const bh = 42;
+      const bx = (W - bw) / 2;
+      const by = 22;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(62, 18, 18, 0.9)";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(245, 130, 110, 0.9)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffe8e2";
+      ctx.font = "bold 14px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Time's Up!  ·  Click 'New Wind' to Retry", W / 2, by + bh / 2);
       ctx.restore();
     } else {
       const cx = W / 2;
       const cy = 42;
-      const deg = Math.round(((state.effectiveWindAngle * 180) / Math.PI + 360) % 360);
+      const pulse = urgent ? 0.65 + 0.35 * Math.sin(state.time * 8) : 1;
 
       ctx.save();
-      ctx.fillStyle = "rgba(18, 15, 12, 0.72)";
+      ctx.fillStyle = urgent ? "rgba(56, 20, 18, 0.85)" : "rgba(18, 15, 12, 0.74)";
       ctx.beginPath();
-      ctx.roundRect(cx - 88, cy - 20, 176, 40, 20);
+      ctx.roundRect(cx - 122, cy - 20, 244, 40, 20);
       ctx.fill();
-      ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = urgent
+        ? `rgba(245, 120, 100, ${pulse.toFixed(2)})`
+        : "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = urgent ? 2 : 1.2;
       ctx.stroke();
 
       // Mini directional arrow
       ctx.save();
-      ctx.translate(cx - 56, cy);
+      ctx.translate(cx - 92, cy);
       ctx.rotate(state.effectiveWindAngle);
       ctx.strokeStyle = "#f2cf74";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-10, 0);
-      ctx.lineTo(10, 0);
-      ctx.lineTo(4, -5);
-      ctx.moveTo(10, 0);
-      ctx.lineTo(4, 5);
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(9, 0);
+      ctx.lineTo(3, -5);
+      ctx.moveTo(9, 0);
+      ctx.lineTo(3, 5);
       ctx.stroke();
       ctx.restore();
 
-      ctx.fillStyle = "#f4e7c5";
-      ctx.font = "bold 11px Georgia, serif";
+      ctx.fillStyle = urgent ? "#ffb0a0" : "#f4e7c5";
+      ctx.font = "bold 12px Georgia, serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(`BALANCED ${state.balancedCount}/4 · ${deg}°`, cx - 36, cy);
+      ctx.fillText(`BALANCED ${state.balancedCount}/4  ·  ${mm}:${ss}`, cx - 72, cy);
       ctx.restore();
     }
   }
