@@ -9,7 +9,62 @@
     lanternsOn: true,
     mood: "dusk", // "dusk" | "dawn"
     time: 0,
+    selectedNodeIndex: 0,
+    windAngle: 0, // ambient breeze direction (radians, 0 = east)
   };
+
+  // ---------- TWO-NODE JADE-TABLET ANEMOMETER ASSEMBLY ----------
+  const anemometers = [
+    {
+      id: "WEST",
+      label: "West Node",
+      x: 395,
+      y: 515,
+      angle: Math.PI / 4, // 45 deg
+      rotorPhase: 0,
+      spinSpeed: 2.2,
+    },
+    {
+      id: "EAST",
+      label: "East Node",
+      x: 885,
+      y: 515,
+      angle: -Math.PI / 4, // 315 deg
+      rotorPhase: 1.8,
+      spinSpeed: 2.2,
+    },
+  ];
+
+  function rotateSelectedNode(deltaRad) {
+    const node = anemometers[state.selectedNodeIndex];
+    if (!node) return;
+    node.angle = (node.angle + deltaRad + Math.PI * 2) % (Math.PI * 2);
+  }
+
+  document.getElementById("rotateLeft").addEventListener("click", () => {
+    rotateSelectedNode(-Math.PI / 8); // -22.5 deg
+  });
+
+  document.getElementById("rotateRight").addEventListener("click", () => {
+    rotateSelectedNode(Math.PI / 8); // +22.5 deg
+  });
+
+  // Allow clicking directly on a jade-tablet anemometer node to select it
+  canvas.addEventListener("pointerdown", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = W / rect.width;
+    const scaleY = H / rect.height;
+    const cx = (e.clientX - rect.left) * scaleX;
+    const cy = (e.clientY - rect.top) * scaleY;
+
+    for (let i = 0; i < anemometers.length; i++) {
+      const n = anemometers[i];
+      if (Math.hypot(cx - n.x, cy - (n.y - 34)) <= 46) {
+        state.selectedNodeIndex = i;
+        return;
+      }
+    }
+  });
 
   // ---------- PLAYER CHARACTER STATE & INPUT ----------
   const player = {
@@ -38,6 +93,19 @@
     if (MOVE_KEYS.has(e.code)) {
       e.preventDefault();
       keys.add(e.code);
+      return;
+    }
+    if (e.code === "Tab") {
+      e.preventDefault();
+      state.selectedNodeIndex = (state.selectedNodeIndex + 1) % anemometers.length;
+    } else if (e.code === "Digit1") {
+      state.selectedNodeIndex = 0;
+    } else if (e.code === "Digit2") {
+      state.selectedNodeIndex = 1;
+    } else if (e.code === "KeyQ") {
+      rotateSelectedNode(-Math.PI / 8);
+    } else if (e.code === "KeyE" || e.code === "KeyR") {
+      rotateSelectedNode(Math.PI / 8);
     }
   });
 
@@ -1167,6 +1235,152 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  function updateAnemometers(dt) {
+    for (const n of anemometers) {
+      // Rotor spin speed subtly increases when aligned with the garden breeze
+      const alignment = 0.5 + 0.5 * Math.cos(n.angle - state.windAngle);
+      n.spinSpeed = 1.6 + alignment * 4.8;
+      n.rotorPhase += n.spinSpeed * dt;
+    }
+  }
+
+  function drawAnemometerNode(node, isSelected, t) {
+    const { x, y, angle, rotorPhase } = node;
+    const deg = Math.round(((angle * 180) / Math.PI + 360) % 360);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Selection glow ring on the ground
+    if (isSelected) {
+      const pulse = 0.65 + 0.35 * Math.sin(t * 4);
+      ctx.strokeStyle = `rgba(245, 208, 102, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 34, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const halo = ctx.createRadialGradient(0, -34, 10, 0, -34, 58);
+      halo.addColorStop(0, "rgba(116, 224, 186, 0.25)");
+      halo.addColorStop(1, "rgba(116, 224, 186, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, -34, 58, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Contact shadow
+    ctx.fillStyle = "rgba(12, 24, 20, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 26, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Carved jade tablet pedestal
+    const jadeGrad = ctx.createLinearGradient(-22, -46, 22, 0);
+    jadeGrad.addColorStop(0, "#8ed8bc");
+    jadeGrad.addColorStop(0.5, "#4fa186");
+    jadeGrad.addColorStop(1, "#2a6955");
+    ctx.fillStyle = jadeGrad;
+    ctx.beginPath();
+    ctx.roundRect(-22, -16, 44, 16, 4);
+    ctx.fill();
+
+    // Gold base trim
+    ctx.fillStyle = "#d9ae4e";
+    ctx.fillRect(-20, -4, 40, 3);
+
+    // Standing beveled jade tablet face
+    ctx.fillStyle = jadeGrad;
+    ctx.beginPath();
+    ctx.roundRect(-16, -48, 32, 34, 5);
+    ctx.fill();
+    ctx.strokeStyle = isSelected ? "#f7d778" : "#c7f2e1";
+    ctx.lineWidth = isSelected ? 2 : 1.2;
+    ctx.stroke();
+
+    // Etched gold wind/compass glyph on the tablet
+    ctx.strokeStyle = "rgba(247, 215, 120, 0.85)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, -31, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -31);
+    ctx.lineTo(Math.cos(angle) * 7, -31 + Math.sin(angle) * 7);
+    ctx.stroke();
+
+    // Bronze vertical rotor mast
+    ctx.fillStyle = "#6e5633";
+    ctx.fillRect(-3, -72, 6, 26);
+    ctx.fillStyle = "#d9ae4e";
+    ctx.fillRect(-5, -50, 10, 4);
+
+    // Directional wind-vane needle showing the node's rotation
+    ctx.save();
+    ctx.translate(0, -72);
+    ctx.strokeStyle = "#f2cf74";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(angle) * 26, Math.sin(angle) * 10);
+    ctx.stroke();
+    // Arrowhead
+    ctx.fillStyle = "#f2cf74";
+    ctx.beginPath();
+    ctx.arc(Math.cos(angle) * 26, Math.sin(angle) * 10, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3-cup spinning anemometer rotor (perspective ellipse)
+    const armLen = 22;
+    for (let i = 0; i < 3; i++) {
+      const a = rotorPhase + (i * Math.PI * 2) / 3;
+      const cx = Math.cos(a) * armLen;
+      const cy = Math.sin(a) * 8;
+
+      ctx.strokeStyle = "#c89d54";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+
+      // Cup bowl
+      ctx.fillStyle = Math.sin(a) >= 0 ? "#85d4b6" : "#3a7d68";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#e7be5e";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Rotor cap hub
+    ctx.fillStyle = "#e7be5e";
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Compact angle readout label
+    if (isSelected) {
+      ctx.fillStyle = "rgba(20, 16, 13, 0.78)";
+      ctx.beginPath();
+      ctx.roundRect(-38, -104, 76, 18, 9);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(245, 208, 102, 0.65)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = "#f7df99";
+      ctx.font = "11px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${node.id} · ${deg}°`, 0, -95);
+    }
+
+    ctx.restore();
+  }
+
   // ---------- MAIN RENDER LOOP ----------
   let lastTime = 0;
 
@@ -1178,6 +1392,7 @@
     const p = getPalette();
 
     updatePlayer(dt);
+    updateAnemometers(dt);
 
     drawSkyAndMountains(p, t);
     drawCourtyardBase(p);
@@ -1195,16 +1410,16 @@
     drawBonsaiPlanter(W / 2 - 148, 492);
     drawBonsaiPlanter(W / 2 + 148, 492);
 
-    // Depth-sorted foreground stone lanterns & player character
-    if (player.y < 562) {
-      drawPlayer();
-      drawForegroundStoneLantern(470, 562);
-      drawForegroundStoneLantern(810, 562);
-    } else {
-      drawForegroundStoneLantern(470, 562);
-      drawForegroundStoneLantern(810, 562);
-      drawPlayer();
-    }
+    // Depth-sorted anemometer nodes, player, and foreground stone lanterns
+    const drawables = [
+      { y: anemometers[0].y, draw: () => drawAnemometerNode(anemometers[0], state.selectedNodeIndex === 0, t) },
+      { y: anemometers[1].y, draw: () => drawAnemometerNode(anemometers[1], state.selectedNodeIndex === 1, t) },
+      { y: 562, draw: () => drawForegroundStoneLantern(470, 562) },
+      { y: 562, draw: () => drawForegroundStoneLantern(810, 562) },
+      { y: player.y, draw: () => drawPlayer() },
+    ];
+    drawables.sort((a, b) => a.y - b.y);
+    for (const item of drawables) item.draw();
 
     // Foreground framing blossom trees
     drawBlossomTree(68, 565, 1);
