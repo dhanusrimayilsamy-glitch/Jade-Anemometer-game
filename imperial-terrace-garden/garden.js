@@ -11,8 +11,61 @@
     time: 0,
     selectedNodeIndex: 0,
     windAngle: 0, // ambient breeze direction (radians, 0 = east)
+    effectiveWindAngle: 0, // resultant wind direction steered by all rotors
+    effectiveWindStrength: 0.6,
     balanced: false,
   };
+
+  // Visual feedback bursts spawned on every rotor rotation
+  const rotationEffects = []; // { x, y, life, maxLife, color, deltaLabel, isCardinal }
+
+  function spawnRotationFeedback(node, deltaRad) {
+    const deg = Math.round(((node.angle * 180) / Math.PI + 360) % 360);
+    const isCardinal = deg % 90 === 0;
+    const stepDeg = Math.round((deltaRad * 180) / Math.PI);
+    const sign = stepDeg >= 0 ? "+" : "";
+
+    rotationEffects.push({
+      x: node.x,
+      y: node.y - 72,
+      life: 0,
+      maxLife: 0.65,
+      color: isCardinal ? "#8cf0c8" : "#f7d778",
+      deltaLabel: `${sign}${stepDeg}° · ${deg}°`,
+      isCardinal,
+    });
+  }
+
+  function updateAndDrawRotationEffects(dt) {
+    for (let i = rotationEffects.length - 1; i >= 0; i--) {
+      const fx = rotationEffects[i];
+      fx.life += dt;
+      if (fx.life >= fx.maxLife) {
+        rotationEffects.splice(i, 1);
+        continue;
+      }
+      const p = fx.life / fx.maxLife;
+      const alpha = 1 - p;
+
+      ctx.save();
+      // Expanding shockwave ring around the rotated rotor hub
+      ctx.strokeStyle = fx.color;
+      ctx.globalAlpha = alpha * (fx.isCardinal ? 0.95 : 0.72);
+      ctx.lineWidth = fx.isCardinal ? 3 : 2;
+      ctx.beginPath();
+      ctx.ellipse(fx.x, fx.y, 18 + p * 42, 8 + p * 18, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Floating angle delta popup
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = fx.color;
+      ctx.font = fx.isCardinal ? "bold 12px Georgia, serif" : "11px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(fx.deltaLabel, fx.x, fx.y - 26 - p * 18);
+      ctx.restore();
+    }
+  }
 
   // Ambient wind-stream ribbons so players can observe wind movement
   const streamRng = seeded(303);
@@ -82,6 +135,7 @@
     const node = anemometers[state.selectedNodeIndex];
     if (!node) return;
     node.angle = (node.angle + deltaRad + Math.PI * 2) % (Math.PI * 2);
+    spawnRotationFeedback(node, deltaRad);
   }
 
   document.getElementById("rotateLeft").addEventListener("click", () => {
@@ -1371,12 +1425,25 @@
   }
 
   function updateAnemometers(dt) {
+    let sumCos = 0;
+    let sumSin = 0;
+
     for (const n of anemometers) {
-      // Wind speed (0..100) responds to alignment between rotor angle and garden breeze
+      // Wind speed (0..100) responds to alignment between rotor angle and ambient breeze
       const alignment = 0.5 + 0.5 * Math.cos(n.angle - state.windAngle);
       n.windSpeed = Math.round(15 + alignment * 85);
       n.spinSpeed = 1.2 + (n.windSpeed / 100) * 6.2;
       n.rotorPhase += n.spinSpeed * dt;
+
+      // Accumulate rotor vector to steer the garden's effective wind direction
+      sumCos += Math.cos(n.angle);
+      sumSin += Math.sin(n.angle);
+    }
+
+    const mag = Math.hypot(sumCos, sumSin) / anemometers.length;
+    state.effectiveWindStrength = Math.max(0.25, mag);
+    if (mag > 0.05) {
+      state.effectiveWindAngle = Math.atan2(sumSin, sumCos);
     }
 
     const speeds = anemometers.map((n) => n.windSpeed);
@@ -1385,26 +1452,36 @@
   }
 
   function updateAndDrawWindStreams(dt, t) {
-    const avgRatio = ((anemometers[0].windSpeed + anemometers[1].windSpeed) / 200);
-    const speedFactor = 0.55 + avgRatio * 1.1;
+    const avgRatio =
+      anemometers.reduce((acc, n) => acc + n.windSpeed, 0) / (anemometers.length * 100);
+    const speedFactor = 0.45 + avgRatio * 1.25;
+    const vx = Math.cos(state.effectiveWindAngle);
+    const vy = Math.sin(state.effectiveWindAngle) * 0.45; // subtle vertical perspective
 
     ctx.save();
     for (const s of windStreams) {
-      s.x += s.speed * speedFactor * dt;
-      if (s.x - s.len > W + 40) {
-        s.x = -40;
-      }
+      s.x += s.speed * speedFactor * vx * dt;
+      s.y += s.speed * speedFactor * vy * dt;
+
+      if (s.x > W + 140) s.x = -140;
+      if (s.x < -140) s.x = W + 140;
+      if (s.y > H - 40) s.y = 190;
+      if (s.y < 160) s.y = H - 60;
+
       ctx.strokeStyle = state.balanced
         ? `rgba(176, 246, 218, ${(s.alpha * 1.35).toFixed(3)})`
         : `rgba(248, 242, 224, ${s.alpha.toFixed(3)})`;
-      ctx.lineWidth = state.balanced ? 2 : 1.4;
+      ctx.lineWidth = state.balanced ? 2.1 : 1.4;
       ctx.lineCap = "round";
       ctx.beginPath();
       const segs = 10;
       for (let i = 0; i <= segs; i++) {
         const u = i / segs;
-        const px = s.x - s.len * (1 - u);
-        const py = s.y + Math.sin(t * 2.4 + s.phase + u * Math.PI * 2) * s.amp;
+        const px = s.x - vx * s.len * (1 - u);
+        const py =
+          s.y -
+          vy * s.len * (1 - u) +
+          Math.sin(t * 2.4 + s.phase + u * Math.PI * 2) * s.amp;
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
@@ -1482,7 +1559,7 @@
       ctx.restore();
     }
 
-    // Success banner when all 4 wind-speed gauges are balanced
+    // Success banner when all 4 wind-speed gauges are balanced, otherwise compact wind compass
     if (state.balanced) {
       const bw = 430;
       const bh = 42;
@@ -1503,6 +1580,41 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("All Towers Balanced  ·  Imperial Wind Circuit Harmonized!", W / 2, by + bh / 2);
+      ctx.restore();
+    } else {
+      const cx = W / 2;
+      const cy = 42;
+      const deg = Math.round(((state.effectiveWindAngle * 180) / Math.PI + 360) % 360);
+
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 15, 12, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(cx - 88, cy - 20, 176, 40, 20);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Mini directional arrow
+      ctx.save();
+      ctx.translate(cx - 56, cy);
+      ctx.rotate(state.effectiveWindAngle);
+      ctx.strokeStyle = "#f2cf74";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(4, -5);
+      ctx.moveTo(10, 0);
+      ctx.lineTo(4, 5);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = "#f4e7c5";
+      ctx.font = "bold 11px Georgia, serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`WIND DIR  ${deg}°`, cx - 32, cy);
       ctx.restore();
     }
   }
@@ -1699,6 +1811,7 @@
     drawBlossomTree(W - 68, 565, -1);
 
     updateAndDrawWindStreams(dt, t);
+    updateAndDrawRotationEffects(dt);
     updateAndDrawParticles(t);
     drawWindGaugesAndStatus();
 
